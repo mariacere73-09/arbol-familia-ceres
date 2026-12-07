@@ -375,17 +375,56 @@
 
         <div>
           <label for="edit-notes" class="block text-xs font-semibold text-gray-600 mb-1">Notas biográficas</label>
-          <textarea id="edit-notes" rows="4" placeholder="Lugar de nacimiento, profesión, recuerdos..." class="w-full px-3 py-2 text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500 resize-y"></textarea>
+          <textarea id="edit-notes" rows="3" placeholder="Lugar de nacimiento, profesión, recuerdos..." class="w-full px-3 py-2 text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500 resize-y"></textarea>
         </div>
       </div>
 
-      <!-- Acciones para añadir familiares -->
-      <div class="pt-2 border-t border-cream-200">
-        <div class="text-xs font-semibold text-gray-600 mb-2.5">Añadir vínculo familiar</div>
+      <!-- Familiares vinculados (para navegar o desvincular) -->
+      <div id="drawer-relations-section" class="pt-3 border-t border-cream-200 space-y-2.5">
+        <div class="text-xs font-semibold text-gray-600">Familiares vinculados</div>
+        <div id="drawer-relations-list" class="space-y-2 text-xs"></div>
+      </div>
+
+      <!-- Acciones para añadir o vincular familiares -->
+      <div class="pt-3 border-t border-cream-200 space-y-2.5">
+        <div class="text-xs font-semibold text-gray-600">Crear nuevo familiar vinculado</div>
         <div class="grid grid-cols-3 gap-2">
           <button id="btn-add-spouse" type="button" class="px-2.5 py-2 text-xs font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">+ Cónyuge</button>
           <button id="btn-add-child" type="button" class="px-2.5 py-2 text-xs font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">+ Hijo/a</button>
           <button id="btn-add-parent" type="button" class="px-2.5 py-2 text-xs font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">+ Progenitor</button>
+        </div>
+
+        <!-- Vincular con alguien que ya está en otro grupo del árbol -->
+        <div class="pt-1">
+          <button id="btn-toggle-link-existing" type="button" class="w-full px-3 py-2 text-xs font-semibold text-terra-600 bg-terra-100/80 hover:bg-terra-100 border border-terra-500/25 rounded-xl transition flex items-center justify-center gap-1.5">
+            <span>🔗</span>
+            <span>Vincular con familiar ya existente</span>
+          </button>
+
+          <div id="link-existing-panel" class="hidden mt-2.5 p-3 rounded-xl bg-cream-50 border border-cream-200 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-gray-700">Conectar con otra persona del árbol</span>
+              <button id="btn-close-link-existing" type="button" class="text-[11px] text-gray-500 hover:text-gray-800 font-semibold">Cerrar</button>
+            </div>
+            <div>
+              <label for="link-existing-relation" class="block text-[11px] font-medium text-gray-600 mb-1">Tipo de vínculo</label>
+              <select id="link-existing-relation" class="w-full px-2.5 py-1.5 text-xs bg-white border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500">
+                <option value="spouse">Es su cónyuge / pareja</option>
+                <option value="parent">Es su progenitor (padre / madre)</option>
+                <option value="child">Es su hijo / hija</option>
+              </select>
+            </div>
+            <div>
+              <input
+                type="text"
+                id="link-existing-search"
+                placeholder="Buscar familiar existente por nombre..."
+                autocomplete="off"
+                class="w-full px-3 py-1.5 text-xs bg-white border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500"
+              />
+            </div>
+            <div id="link-existing-results" class="max-h-44 overflow-y-auto bg-white border border-cream-200 rounded-xl divide-y divide-cream-100"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -1117,7 +1156,7 @@
       try {
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(people));
       } catch {
-        // Ignorar si supera cuota de localStorage (ej. muchas fotos en modo local)
+        // Ignorar si supera cuota de localStorage
       }
     }
 
@@ -1164,6 +1203,7 @@
               if (activeEl !== inputDeath) inputDeath.value = updatedSelected.deathYear || '';
               if (activeEl !== inputNotes) inputNotes.value = updatedSelected.notes || '';
               updateDrawerAvatar(updatedSelected);
+              updateDrawerRelations(selectedId);
               updateDrawerWarnings(selectedId);
             } else {
               closeDrawer();
@@ -1450,6 +1490,85 @@
       }
     }
 
+    function unlinkRelation(targetId, relType) {
+      requireEditAccess(() => {
+        const curr = getPerson(selectedId);
+        const target = getPerson(targetId);
+        if (!curr || !target) return;
+
+        if (relType === 'spouse') {
+          curr.spouses = (curr.spouses || []).filter(id => id !== targetId);
+          target.spouses = (target.spouses || []).filter(id => id !== curr.id);
+        } else if (relType === 'parent') {
+          curr.parents = (curr.parents || []).filter(id => id !== targetId);
+          target.children = (target.children || []).filter(id => id !== curr.id);
+        } else if (relType === 'child') {
+          curr.children = (curr.children || []).filter(id => id !== targetId);
+          target.parents = (target.parents || []).filter(id => id !== curr.id);
+        }
+
+        saveData(true);
+        initBranchColors();
+        renderBranchButtons();
+        renderTree();
+        updateDrawerRelations(curr.id);
+        updateDrawerWarnings(curr.id);
+        showToast(`Vínculo con ${target.name} eliminado`);
+      });
+    }
+
+    function updateDrawerRelations(id) {
+      const container = document.getElementById('drawer-relations-list');
+      const p = getPerson(id);
+      if (!container || !p) return;
+
+      const groups = [
+        { key: 'parent', label: 'Progenitores', ids: (p.parents || []).filter(pid => getPerson(pid)) },
+        { key: 'spouse', label: 'Cónyuge / Pareja', ids: (p.spouses || []).filter(sid => getPerson(sid)) },
+        { key: 'child', label: 'Hijos / as', ids: (p.children || []).filter(cid => getPerson(cid)) }
+      ].filter(g => g.ids.length > 0);
+
+      if (groups.length === 0) {
+        container.innerHTML = `<p class="text-[11px] text-gray-400 italic">Sin vínculos directos todavía. Usa los botones de abajo para añadir o conectar familiares.</p>`;
+        return;
+      }
+
+      container.innerHTML = groups.map(g => `
+        <div class="space-y-1">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400">${escapeHtml(g.label)}</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${g.ids.map(relId => {
+              const relPerson = getPerson(relId);
+              return `
+                <div class="inline-flex items-center bg-cream-100 hover:bg-sage-50 border border-cream-200 rounded-lg overflow-hidden max-w-full">
+                  <button type="button" data-jump-person="${escapeHtml(relId)}" class="px-2.5 py-1 text-[11px] font-medium text-sage-700 hover:underline truncate">
+                    ${escapeHtml(relPerson.name)}
+                  </button>
+                  <button type="button" data-unlink-id="${escapeHtml(relId)}" data-unlink-type="${g.key}" title="Desvincular" class="px-1.5 py-1 text-[11px] text-gray-400 hover:text-red-600 hover:bg-red-50 transition">
+                    ×
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `).join('');
+
+      container.querySelectorAll('button[data-jump-person]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const jumpId = btn.dataset.jumpPerson;
+          focusPerson(jumpId);
+          openDrawer(jumpId);
+        });
+      });
+
+      container.querySelectorAll('button[data-unlink-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          unlinkRelation(btn.dataset.unlinkId, btn.dataset.unlinkType);
+        });
+      });
+    }
+
     function openDrawer(id) {
       const p = getPerson(id);
       if (!p) return;
@@ -1460,15 +1579,18 @@
       inputDeath.value = p.deathYear || '';
       inputNotes.value = p.notes || '';
       updateDrawerAvatar(p);
+      updateDrawerRelations(id);
       updateDrawerWarnings(id);
       updateDrawerEditLockState();
 
+      document.getElementById('link-existing-panel')?.classList.add('hidden');
       drawer.classList.remove('closed');
       renderTree();
     }
 
     function closeDrawer() {
       selectedId = null;
+      document.getElementById('link-existing-panel')?.classList.add('hidden');
       drawer.classList.add('closed');
       renderTree();
     }
@@ -1568,7 +1690,7 @@
       });
     });
 
-    // Añadir relaciones
+    // Añadir relaciones (creando tarjeta nueva)
     function createNewPerson(name = 'Nuevo Familiar') {
       const np = {
         id: generateId(),
@@ -1639,6 +1761,144 @@
         openDrawer(parent.id);
         showToast('Progenitor añadido');
       });
+    });
+
+    // Vincular con un familiar que ya existe en el árbol (sin duplicar tarjetas)
+    function isAncestorOf(candidateAncestorId, personId, visited = new Set()) {
+      if (candidateAncestorId === personId) return true;
+      if (visited.has(personId)) return false;
+      visited.add(personId);
+      const p = getPerson(personId);
+      if (!p) return false;
+      for (const pid of (p.parents || [])) {
+        if (isAncestorOf(candidateAncestorId, pid, visited)) return true;
+      }
+      return false;
+    }
+
+    function linkExistingPeople(targetId, relationType) {
+      requireEditAccess(() => {
+        const curr = getPerson(selectedId);
+        const target = getPerson(targetId);
+        if (!curr || !target || curr.id === target.id) return;
+
+        curr.parents = curr.parents || [];
+        curr.spouses = curr.spouses || [];
+        curr.children = curr.children || [];
+        target.parents = target.parents || [];
+        target.spouses = target.spouses || [];
+        target.children = target.children || [];
+
+        if (relationType === 'spouse') {
+          if (!curr.spouses.includes(target.id)) curr.spouses.push(target.id);
+          if (!target.spouses.includes(curr.id)) target.spouses.push(curr.id);
+          showToast(`${curr.name} y ${target.name} vinculados como pareja`);
+        } else if (relationType === 'parent') {
+          if (isAncestorOf(curr.id, target.id)) {
+            showToast('No se puede vincular un descendiente como progenitor', 'warning');
+            return;
+          }
+          if (!curr.parents.includes(target.id)) curr.parents.push(target.id);
+          if (!target.children.includes(curr.id)) target.children.push(curr.id);
+          showToast(`${target.name} vinculado como progenitor de ${curr.name}`);
+        } else if (relationType === 'child') {
+          if (isAncestorOf(target.id, curr.id)) {
+            showToast('No se puede vincular un antepasado como hijo/a', 'warning');
+            return;
+          }
+          if (!curr.children.includes(target.id)) curr.children.push(target.id);
+          if (!target.parents.includes(curr.id)) target.parents.push(curr.id);
+          // Si tiene un cónyuge único y el hijo aún no tiene segundo progenitor, vincularlo también
+          if (curr.spouses.length === 1 && target.parents.length < 2) {
+            const sp = getPerson(curr.spouses[0]);
+            if (sp && !target.parents.includes(sp.id)) {
+              target.parents.push(sp.id);
+              sp.children = sp.children || [];
+              if (!sp.children.includes(target.id)) sp.children.push(target.id);
+            }
+          }
+          showToast(`${target.name} vinculado como hijo/a de ${curr.name}`);
+        }
+
+        document.getElementById('link-existing-panel').classList.add('hidden');
+        saveData(true);
+        initBranchColors();
+        renderBranchButtons();
+        renderTree();
+        updateDrawerRelations(curr.id);
+        updateDrawerWarnings(curr.id);
+      });
+    }
+
+    function renderLinkExistingResults(query = '') {
+      const resultsEl = document.getElementById('link-existing-results');
+      const curr = getPerson(selectedId);
+      if (!resultsEl || !curr) return;
+
+      const q = normalizeSearch(query.trim());
+      const candidates = people
+        .filter(p => p.id !== curr.id)
+        .filter(p => !q || normalizeSearch(`${p.name} ${p.birthYear} ${p.deathYear} ${p.notes}`).includes(q))
+        .slice(0, 20);
+
+      if (candidates.length === 0) {
+        resultsEl.innerHTML = `<div class="px-3 py-2.5 text-[11px] text-gray-500">No se encontraron familiares con ese nombre</div>`;
+        return;
+      }
+
+      const relationType = document.getElementById('link-existing-relation').value;
+
+      resultsEl.innerHTML = candidates.map(cand => {
+        const years = [cand.birthYear, cand.deathYear].filter(Boolean).join(' – ');
+        const parentNames = (cand.parents || [])
+          .map(pid => getPerson(pid)?.name)
+          .filter(Boolean)
+          .join(' y ');
+        return `
+          <button type="button" data-link-target="${escapeHtml(cand.id)}" class="w-full text-left px-3 py-2 hover:bg-sage-50 transition flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-gray-800 truncate">${escapeHtml(cand.name)}</div>
+              ${parentNames
+                ? `<div class="text-[10px] text-gray-500 truncate">Hijo/a de ${escapeHtml(parentNames)}</div>`
+                : (years ? `<div class="text-[10px] text-gray-400">${escapeHtml(years)}</div>` : '')}
+            </div>
+            <span class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-sage-100 text-sage-700">Vincular</span>
+          </button>
+        `;
+      }).join('');
+
+      resultsEl.querySelectorAll('button[data-link-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          linkExistingPeople(btn.dataset.linkTarget, relationType);
+        });
+      });
+    }
+
+    document.getElementById('btn-toggle-link-existing').addEventListener('click', () => {
+      requireEditAccess(() => {
+        const panel = document.getElementById('link-existing-panel');
+        const isHidden = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden');
+        if (isHidden) {
+          const searchEl = document.getElementById('link-existing-search');
+          searchEl.value = '';
+          renderLinkExistingResults('');
+          setTimeout(() => searchEl.focus(), 50);
+        }
+      });
+    });
+
+    document.getElementById('btn-close-link-existing').addEventListener('click', () => {
+      document.getElementById('link-existing-panel').classList.add('hidden');
+    });
+
+    document.getElementById('link-existing-search').addEventListener('input', (e) => {
+      renderLinkExistingResults(e.target.value);
+    });
+
+    document.getElementById('link-existing-relation').addEventListener('change', () => {
+      const searchEl = document.getElementById('link-existing-search');
+      renderLinkExistingResults(searchEl ? searchEl.value : '');
     });
 
     // Eliminar persona
@@ -1967,6 +2227,7 @@
         const isSelected = p.id === selectedId;
         const warnings = warningsByPerson.get(p.id) || [];
         const hasWarning = warnings.length > 0;
+        const hasExternalParents = (p.parents || []).some(pid => getPerson(pid) && !visibleIds.has(pid));
 
         const years = [p.birthYear, p.deathYear].filter(Boolean).join(' – ');
         const avatarHtml = p.photo
@@ -1985,6 +2246,7 @@
               <div class="flex items-center gap-1.5 mt-0.5">
                 ${years ? `<span class="text-[11px] text-gray-500 font-medium">${escapeHtml(years)}</span>` : '<span class="text-[10px] text-gray-400">Sin fechas</span>'}
                 ${hasWarning ? `<span title="${escapeHtml(warnings[0])}" class="text-[11px]">⚠️</span>` : ''}
+                ${hasExternalParents ? `<span title="Tiene padres vinculados en otro grupo (haz clic para ver)" class="text-[10px] text-terra-600 font-semibold">🔗</span>` : ''}
               </div>
             </div>
           </div>
