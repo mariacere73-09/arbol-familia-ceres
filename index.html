@@ -1,0 +1,2750 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Familia Cereceda — Árbol Genealógico</title>
+  <!-- Tailwind CSS para estilos modernos y responsivos -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fuentes Playfair Display (serif elegante) e Inter (sans limpia) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+          },
+          colors: {
+            cream: {
+              50: '#FDFBF7',
+              100: '#FAF6EE',
+              200: '#F2E9DB',
+            },
+            sage: {
+              50: '#F2F6F4',
+              100: '#E1ECE7',
+              500: '#5C8272',
+              600: '#4A6B5D',
+              700: '#3B564B',
+            },
+            terra: {
+              100: '#F9ECE6',
+              500: '#C87D55',
+              600: '#B06740',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Estilos base del lienzo y animaciones suaves */
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background-color: #FAF6EE;
+      color: #2D3732;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Fondo sutil de puntos para el lienzo */
+    #canvas-viewport {
+      background-color: #FAF6EE;
+      background-image: radial-gradient(#DED5C7 1.2px, transparent 1.2px);
+      background-size: 24px 24px;
+      cursor: grab;
+      touch-action: none;
+    }
+    #canvas-viewport:active {
+      cursor: grabbing;
+    }
+
+    /* Tarjeta de persona */
+    .person-card {
+      position: absolute;
+      transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+    }
+    .person-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 25px -5px rgba(74, 107, 93, 0.16), 0 4px 10px -2px rgba(0, 0, 0, 0.06);
+      border-color: #5C8272;
+    }
+    .person-card.selected {
+      border-color: #4A6B5D;
+      box-shadow: 0 0 0 3px rgba(74, 107, 93, 0.28), 0 10px 25px -5px rgba(74, 107, 93, 0.2);
+    }
+    .person-card.highlighted {
+      animation: pulseHighlight 1.6s ease-in-out 2;
+      border-color: #C87D55;
+    }
+    .person-card.has-warning {
+      border-color: #E5A93B;
+    }
+
+    /* Marco sutil que agrupa a un matrimonio */
+    .couple-frame {
+      position: absolute;
+      border-radius: 18px;
+      background-color: rgba(242, 233, 219, 0.55);
+      border: 1.5px dashed rgba(200, 125, 85, 0.45);
+      pointer-events: none;
+    }
+
+    /* Botón para plegar/desplegar descendencia */
+    .collapse-btn {
+      position: absolute;
+      z-index: 10;
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    .collapse-btn:hover {
+      transform: scale(1.1);
+    }
+
+    /* Panel lateral de edición (transición y estado cerrado garantizado) */
+    #edit-drawer {
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.25s ease;
+      transform: translateX(0);
+      visibility: visible;
+    }
+    #edit-drawer.closed {
+      transform: translateX(100%) !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+
+    /* Barra de desplazamiento discreta para el listado horizontal de grupos */
+    .branch-scroll {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .branch-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    @keyframes pulseHighlight {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(200, 125, 85, 0.45); }
+      50% { box-shadow: 0 0 0 10px rgba(200, 125, 85, 0); }
+    }
+
+    /* Estilos de impresión / PDF */
+    @media print {
+      html, body {
+        overflow: visible !important;
+        height: auto !important;
+        background: #ffffff !important;
+      }
+      header, #floating-controls, #branch-nav, #edit-drawer, #modal-backdrop, #pin-modal-backdrop, #toast-container {
+        display: none !important;
+      }
+      #canvas-viewport {
+        position: static !important;
+        width: 100% !important;
+        height: auto !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+      }
+      #tree-stage {
+        transform: scale(0.75) !important;
+        transform-origin: top left !important;
+      }
+      .person-card {
+        box-shadow: none !important;
+        border: 1.5px solid #CBD5CE !important;
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="font-sans antialiased">
+
+  <!-- ==================== BARRA SUPERIOR FIJA ==================== -->
+  <header class="fixed top-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-b border-cream-200 shadow-sm">
+    <div class="max-w-full mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2 sm:gap-4">
+
+      <!-- Logo y Título -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-sage-600 text-white flex items-center justify-center shadow-sm">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22v-7"/>
+            <path d="M12 15c-3.5 0-6-2.2-6-5.5 0-2.1 1.1-3.9 2.8-4.8C9.6 3.1 10.7 2 12 2s2.4 1.1 3.2 2.7C16.9 5.6 18 7.4 18 9.5c0 3.3-2.5 5.5-6 5.5z"/>
+            <path d="M9 22h6"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-serif text-base sm:text-2xl font-bold text-sage-700 leading-tight tracking-tight">Familia Cereceda</h1>
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <p class="text-[10px] sm:text-[11px] text-gray-500 leading-tight" id="member-count-label">0 familiares</p>
+            <span id="sync-status-label" class="hidden text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-sage-50 text-sage-700 border border-sage-200"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Buscador en tiempo real -->
+      <div class="relative flex-1 max-w-md">
+        <div class="relative">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input
+            type="text"
+            id="search-input"
+            placeholder="Buscar familiar por nombre..."
+            autocomplete="off"
+            class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500 transition"
+          />
+        </div>
+        <div id="search-results" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white border border-cream-200 rounded-xl shadow-xl max-h-64 overflow-y-auto divide-y divide-cream-100 z-50"></div>
+      </div>
+
+      <!-- Botones de Acción (Avisos, Exportar, Importar, Imprimir) -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
+        <button id="btn-warnings" title="Revisar avisos de congruencia" class="hidden items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-semibold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-xl transition">
+          <span>⚠️</span>
+          <span id="warnings-count-text">0 avisos</span>
+        </button>
+
+        <!-- Panel resumen de avisos -->
+        <div id="warnings-popover" class="hidden absolute right-0 top-12 w-80 sm:w-96 bg-white border border-amber-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
+          <div class="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-900">Avisos de congruencia</span>
+            <button id="btn-close-warnings" class="text-amber-700 hover:text-amber-900 text-xs font-semibold">Cerrar</button>
+          </div>
+          <div id="warnings-list" class="max-h-72 overflow-y-auto divide-y divide-amber-100"></div>
+        </div>
+
+        <button id="btn-export" title="Exportar copia de seguridad (JSON)" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="hidden md:inline">Exportar</span>
+        </button>
+
+        <button id="btn-import" title="Importar archivo GEDCOM (.ged) o JSON" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span class="hidden md:inline">Importar (.ged / .json)</span>
+        </button>
+        <input type="file" id="import-file-input" accept=".ged,.gedcom,.json,application/json,text/plain" class="hidden" />
+
+        <button id="btn-print" title="Imprimir o Guardar como PDF" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium text-white bg-sage-600 hover:bg-sage-700 rounded-xl shadow-sm transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <span class="hidden lg:inline">Imprimir / PDF</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== LIENZO INTERACTIVO ==================== -->
+  <main id="canvas-viewport" class="fixed inset-0 top-16 overflow-hidden">
+    <div id="tree-stage" class="relative origin-top-left will-change-transform">
+      <svg id="tree-svg" class="absolute top-0 left-0 pointer-events-none overflow-visible"></svg>
+      <div id="tree-nodes" class="absolute top-0 left-0"></div>
+    </div>
+  </main>
+
+  <!-- ==================== CONTROLES FLOTANTES DE ZOOM ==================== -->
+  <div id="floating-controls" class="fixed bottom-5 left-5 z-20 flex flex-col gap-2">
+    <div class="bg-white/95 backdrop-blur border border-cream-200 rounded-2xl shadow-md p-1.5 flex flex-col gap-1">
+      <button id="btn-zoom-in" title="Acercar" class="w-10 h-10 rounded-xl flex items-center justify-center text-gray-700 hover:bg-sage-50 hover:text-sage-700 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button id="btn-zoom-out" title="Alejar" class="w-10 h-10 rounded-xl flex items-center justify-center text-gray-700 hover:bg-sage-50 hover:text-sage-700 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <div class="h-px bg-cream-200 mx-1"></div>
+      <button id="btn-center" title="Centrar árbol" class="w-10 h-10 rounded-xl flex items-center justify-center text-sage-700 hover:bg-sage-50 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== BARRA INFERIOR: FILTRO DE RAMAS Y VISTA ==================== -->
+  <div id="branch-nav" class="fixed bottom-5 left-20 right-3 sm:left-24 sm:right-6 z-20 flex justify-center pointer-events-none">
+    <div class="relative pointer-events-auto max-w-full bg-white/95 backdrop-blur border border-cream-200 rounded-2xl shadow-md px-2 py-1.5 flex items-center gap-1 text-xs font-medium">
+
+      <!-- Botón para abrir el listado completo de grupos familiares -->
+      <button id="btn-groups-menu" type="button" title="Ver todos los grupos familiares" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-sage-50 hover:bg-sage-100 text-sage-700 border border-sage-200 transition whitespace-nowrap flex items-center gap-1.5">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span id="groups-menu-label">Grupos</span>
+      </button>
+
+      <!-- Desplegable con TODOS los grupos familiares y filtro rápido -->
+      <div id="groups-popover" class="hidden absolute bottom-full left-0 mb-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-white border border-cream-200 rounded-2xl shadow-2xl z-40 overflow-hidden">
+        <div class="px-3.5 py-2.5 bg-cream-50 border-b border-cream-200 flex items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-sage-700" id="groups-popover-title">Grupos familiares</span>
+          <button id="btn-close-groups" type="button" class="text-gray-500 hover:text-gray-800 text-xs font-semibold">Cerrar</button>
+        </div>
+        <div class="p-2 border-b border-cream-100">
+          <input
+            type="text"
+            id="groups-search-input"
+            placeholder="Filtrar grupo familiar..."
+            autocomplete="off"
+            class="w-full px-3 py-1.5 text-xs bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500"
+          />
+        </div>
+        <div id="groups-popover-list" class="max-h-72 overflow-y-auto divide-y divide-cream-100"></div>
+      </div>
+
+      <!-- Flecha de desplazamiento izquierda -->
+      <button id="btn-scroll-branches-left" type="button" title="Desplazar grupos a la izquierda" class="hidden sm:flex shrink-0 w-7 h-7 rounded-lg items-center justify-center text-gray-500 hover:bg-cream-100 hover:text-sage-700 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+
+      <!-- Tira desplazable con TODOS los grupos familiares -->
+      <div id="branch-buttons-container" class="branch-scroll flex items-center gap-1 overflow-x-auto flex-1 min-w-0 scroll-smooth"></div>
+
+      <!-- Flecha de desplazamiento derecha -->
+      <button id="btn-scroll-branches-right" type="button" title="Desplazar grupos a la derecha" class="hidden sm:flex shrink-0 w-7 h-7 rounded-lg items-center justify-center text-gray-500 hover:bg-cream-100 hover:text-sage-700 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+
+      <div class="w-px h-5 bg-cream-200 mx-0.5 shrink-0"></div>
+
+      <button id="btn-toggle-layout" title="Cambiar orientación del árbol" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-cream-100 hover:bg-cream-200 text-gray-700 transition whitespace-nowrap flex items-center gap-1">
+        <span id="layout-mode-label">Vista: Horizontal</span>
+      </button>
+      <button id="btn-toggle-collapse-all" title="Plegar o desplegar ramas" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-cream-100 hover:bg-cream-200 text-gray-700 transition whitespace-nowrap">
+        Plegar ramas
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== PANEL LATERAL DE EDICIÓN (DRAWER) ==================== -->
+  <aside id="edit-drawer" class="closed fixed top-16 right-0 bottom-0 w-full sm:w-96 bg-white/95 backdrop-blur-md border-l border-cream-200 shadow-2xl z-40 flex flex-col">
+    <div class="px-5 py-4 border-b border-cream-200 flex items-center justify-between bg-cream-50/70">
+      <div class="flex items-center gap-2">
+        <h2 class="font-serif text-lg font-bold text-sage-700">Detalles del familiar</h2>
+        <button id="btn-unlock-edit" type="button" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 hover:bg-amber-200 transition">
+          🔒 Desbloquear edición
+        </button>
+      </div>
+      <button id="btn-close-drawer" type="button" title="Cerrar panel" class="w-8 h-8 rounded-xl flex items-center justify-center text-gray-500 hover:bg-cream-200 hover:text-gray-800 transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-5 space-y-5">
+      <!-- Avisos de congruencia del familiar -->
+      <div id="drawer-warnings-box" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3.5">
+        <div class="text-xs font-bold text-amber-900 mb-1.5 flex items-center gap-1.5">
+          <span>⚠️</span>
+          <span>Avisos de congruencia</span>
+        </div>
+        <ul id="drawer-warnings-list" class="text-xs text-amber-800 space-y-1 list-disc list-inside"></ul>
+      </div>
+
+      <!-- Foto y avatar -->
+      <div class="flex items-center gap-4">
+        <div id="drawer-avatar-preview" class="w-16 h-16 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-lg font-bold text-white shadow-sm border-2 border-cream-200 bg-sage-600"></div>
+        <div class="flex flex-col gap-1.5">
+          <button id="btn-trigger-photo" type="button" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Subir fotografía</span>
+          </button>
+          <input type="file" id="photo-upload" accept="image/*" class="hidden" />
+          <button id="btn-remove-photo" type="button" class="hidden text-left text-[11px] font-medium text-red-600 hover:text-red-700 px-1 transition">
+            Eliminar fotografía
+          </button>
+        </div>
+      </div>
+
+      <!-- Datos principales -->
+      <div class="space-y-3.5">
+        <div>
+          <label for="edit-name" class="block text-xs font-semibold text-gray-600 mb-1">Nombre completo</label>
+          <input type="text" id="edit-name" class="w-full px-3 py-2 text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="edit-birth" class="block text-xs font-semibold text-gray-600 mb-1">Año nacimiento</label>
+            <input type="text" id="edit-birth" placeholder="Ej. 1940" class="w-full px-3 py-2 text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500" />
+          </div>
+          <div>
+            <label for="edit-death" class="block text-xs font-semibold text-gray-600 mb-1">Año fallecimiento</label>
+            <input type="text" id="edit-death" placeholder="Ej. 2015" class="w-full px-3 py-2 text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="edit-notes" class="block text-xs font-semibold text-gray-600 mb-1">Notas biográficas</label>
+          <textarea id="edit-notes" rows="4" placeholder="Lugar de nacimiento, profesión, recuerdos..." class="w-full px-3 py-2 text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500 resize-y"></textarea>
+        </div>
+      </div>
+
+      <!-- Acciones para añadir familiares -->
+      <div class="pt-2 border-t border-cream-200">
+        <div class="text-xs font-semibold text-gray-600 mb-2.5">Añadir vínculo familiar</div>
+        <div class="grid grid-cols-3 gap-2">
+          <button id="btn-add-spouse" type="button" class="px-2.5 py-2 text-xs font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">+ Cónyuge</button>
+          <button id="btn-add-child" type="button" class="px-2.5 py-2 text-xs font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">+ Hijo/a</button>
+          <button id="btn-add-parent" type="button" class="px-2.5 py-2 text-xs font-medium text-sage-700 bg-sage-50 hover:bg-sage-100 rounded-xl transition">+ Progenitor</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="px-5 py-3.5 border-t border-cream-200 bg-cream-50/70">
+      <button id="btn-delete-person" type="button" class="w-full py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition">
+        Eliminar familiar
+      </button>
+    </div>
+  </aside>
+
+  <!-- ==================== MODAL DE CONFIRMACIÓN ==================== -->
+  <div id="modal-backdrop" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-cream-200 shadow-2xl max-w-sm w-full p-5 space-y-4">
+      <div>
+        <h3 id="modal-title" class="font-serif text-lg font-bold text-gray-800">Confirmar acción</h3>
+        <p id="modal-message" class="text-sm text-gray-600 mt-1.5"></p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="modal-btn-cancel" type="button" class="px-4 py-2 text-xs font-semibold text-gray-600 bg-cream-100 hover:bg-cream-200 rounded-xl transition">Cancelar</button>
+        <button id="modal-btn-confirm" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-sm transition">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL DE CLAVE FAMILIAR (OPCIONAL) ==================== -->
+  <div id="pin-modal-backdrop" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-cream-200 shadow-2xl max-w-sm w-full p-5 space-y-4">
+      <div>
+        <h3 class="font-serif text-lg font-bold text-sage-700">Clave familiar de edición</h3>
+        <p class="text-xs text-gray-600 mt-1">Introduce la clave familiar para guardar cambios en el árbol compartido.</p>
+      </div>
+      <div>
+        <input
+          type="password"
+          id="pin-modal-input"
+          placeholder="Escribe la clave..."
+          autocomplete="off"
+          class="w-full px-3 py-2 text-sm bg-cream-50 border border-cream-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sage-500/40 focus:border-sage-500"
+        />
+        <p id="pin-modal-error" class="hidden text-xs text-red-600 mt-1.5 font-medium">Clave incorrecta. Inténtalo de nuevo.</p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="pin-btn-cancel" type="button" class="px-4 py-2 text-xs font-semibold text-gray-600 bg-cream-100 hover:bg-cream-200 rounded-xl transition">Cancelar</button>
+        <button id="pin-btn-confirm" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-sage-600 hover:bg-sage-700 rounded-xl shadow-sm transition">Desbloquear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== NOTIFICACIONES (TOASTS) ==================== -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Canvas oculto para redimensionar fotos a Base64 -->
+  <canvas id="photo-resizer" class="hidden"></canvas>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, collection, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    /**
+     * =========================================================================
+     * 0. CONFIGURACIÓN PARA MODO COLABORATIVO (GITHUB PAGES + FIREBASE)
+     * =========================================================================
+     * Conectado al proyecto de Firebase: arbol-genealogico-cerecedas
+     */
+    const SHARED_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyA0YzJ2YdbF9UifIh3Qgbnbh8SfTsZrjDg",
+      authDomain: "arbol-genealogico-cerecedas.firebaseapp.com",
+      projectId: "arbol-genealogico-cerecedas",
+      storageBucket: "arbol-genealogico-cerecedas.firebasestorage.app",
+      messagingSenderId: "544829287968",
+      appId: "1:544829287968:web:f18488db25ff8ca0d81645"
+    };
+
+    // Opcional: escribe una clave corta (ej. "1906") para pedir PIN antes de editar.
+    // Déjalo vacío ("") para permitir edición directa a cualquiera con el enlace.
+    const FAMILY_EDIT_PIN = "";
+
+    // Identificador del árbol compartido en Firestore
+    const SHARED_TREE_ID = "familia_cereceda";
+
+    /**
+     * =========================================================================
+     * 1. DATOS INICIALES (INITIAL_DATA) — FAMILIA CERECEDA
+     * 116 familiares en 3 ramas unidas bajo los progenitores Cereceda Delgado.
+     * =========================================================================
+     */
+    const INITIAL_DATA = [
+      // Generación 0: Progenitores comunes de los tres hermanos Cereceda Delgado
+      { id: 'root_1', name: 'Mariano Cereceda Fernández', birthYear: '1870', deathYear: '1934', photo: '', notes: 'Nacimiento: Madrid | Fallecimiento: Segovia', parents: [], spouses: ['root_2'], children: ['r1_1', 'r2_1', 'r3_1'] },
+      { id: 'root_2', name: 'Benita Delgado García', birthYear: '1874', deathYear: '1953', photo: '', notes: 'Nacimiento: Santovenia (Segovia) | Fallecimiento: Segovia', parents: [], spouses: ['root_1'], children: ['r1_1', 'r2_1', 'r3_1'] },
+
+      // =======================================================================
+      // RAMA 1: MATRIMONIO CERECEDA GARCIA
+      // =======================================================================
+      { id: 'r1_1', name: 'Rafael Cereceda Delgado', birthYear: '1906', deathYear: '1978', photo: '', notes: 'Nacimiento: Madrid | Fallecimiento: Madrid', parents: ['root_1', 'root_2'], spouses: ['r1_2'], children: ['r1_3', 'r1_24', 'r1_40'] },
+      { id: 'r1_2', name: 'Mª del Carmen Garcia de Villar', birthYear: '1904', deathYear: '1999', photo: '', notes: 'Nacimiento: Sevilla | Fallecimiento: Madrid', parents: [], spouses: ['r1_1'], children: ['r1_3', 'r1_24', 'r1_40'] },
+
+      // Hijo 1.1: Rafael Cereceda Garcia y Ana Maria Del Rio Almagro
+      { id: 'r1_3', name: 'Rafael Cereceda Garcia', birthYear: '1937', deathYear: '2012', photo: '', notes: 'Nacimiento: Valencia | Fallecimiento: Madrid', parents: ['r1_1', 'r1_2'], spouses: ['r1_4'], children: ['r1_5', 'r1_6', 'r1_7', 'r1_15', 'r1_23'] },
+      { id: 'r1_4', name: 'Ana Maria Del Rio Almagro', birthYear: '1941', deathYear: '', photo: '', notes: 'Nacimiento: Madrid', parents: [], spouses: ['r1_3'], children: ['r1_5', 'r1_6', 'r1_7', 'r1_15', 'r1_23'] },
+      { id: 'r1_5', name: 'Rafael Cereceda Del Rio', birthYear: '1964', deathYear: '', photo: '', parents: ['r1_3', 'r1_4'], spouses: [], children: [] },
+      { id: 'r1_6', name: 'Ana Maria Cereceda Del Rio', birthYear: '1966', deathYear: '', photo: '', parents: ['r1_3', 'r1_4'], spouses: [], children: [] },
+      { id: 'r1_7', name: 'José Pablo Cereceda Del Rio', birthYear: '1968', deathYear: '', photo: '', parents: ['r1_3', 'r1_4'], spouses: ['r1_8'], children: ['r1_9', 'r1_11', 'r1_13', 'r1_14'] },
+      { id: 'r1_8', name: 'Cristina Meca Fernandez-Villanueva', birthYear: '1968', deathYear: '', photo: '', parents: [], spouses: ['r1_7'], children: ['r1_9', 'r1_11', 'r1_13', 'r1_14'] },
+      { id: 'r1_9', name: 'Jose Pablo Cereceda Meca', birthYear: '1995', deathYear: '', photo: '', parents: ['r1_7', 'r1_8'], spouses: ['r1_10'], children: [] },
+      { id: 'r1_10', name: 'Marie Therese Labus', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r1_9'], children: [] },
+      { id: 'r1_11', name: 'Marta Cereceda Meca', birthYear: '', deathYear: '', photo: '', parents: ['r1_7', 'r1_8'], spouses: ['r1_12'], children: [] },
+      { id: 'r1_12', name: 'Rafa', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r1_11'], children: [] },
+      { id: 'r1_13', name: 'Rafael Cereceda Meca', birthYear: '', deathYear: '', photo: '', parents: ['r1_7', 'r1_8'], spouses: [], children: [] },
+      { id: 'r1_14', name: 'Cristina Cereceda Meca', birthYear: '', deathYear: '', photo: '', parents: ['r1_7', 'r1_8'], spouses: [], children: [] },
+      { id: 'r1_15', name: 'Berta Cereceda Del Rio', birthYear: '1972', deathYear: '', photo: '', parents: ['r1_3', 'r1_4'], spouses: ['r1_16'], children: ['r1_17', 'r1_18', 'r1_20', 'r1_22'] },
+      { id: 'r1_16', name: 'Alberto San Juan Llorente', birthYear: '1968', deathYear: '', photo: '', parents: [], spouses: ['r1_15'], children: ['r1_17', 'r1_18', 'r1_20', 'r1_22'] },
+      { id: 'r1_17', name: 'Alberto San Juan Cereceda', birthYear: '1994', deathYear: '', photo: '', parents: ['r1_15', 'r1_16'], spouses: [], children: [] },
+      { id: 'r1_18', name: 'Alvaro San Juan Cereceda', birthYear: '1996', deathYear: '', photo: '', parents: ['r1_15', 'r1_16'], spouses: ['r1_19'], children: [] },
+      { id: 'r1_19', name: 'Carlota', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r1_18'], children: [] },
+      { id: 'r1_20', name: 'Ana San Juan Cereceda', birthYear: '', deathYear: '', photo: '', parents: ['r1_15', 'r1_16'], spouses: [], children: [] },
+      { id: 'r1_22', name: 'Berta San Juan Cereceda', birthYear: '', deathYear: '', photo: '', parents: ['r1_15', 'r1_16'], spouses: [], children: [] },
+      { id: 'r1_23', name: 'Enrique Cereceda Del Rio', birthYear: '1974', deathYear: '2012', photo: '', parents: ['r1_3', 'r1_4'], spouses: [], children: [] },
+
+      // Hijo 1.2: José Maria Cereceda Garcia y Carmen Serrano Rubiera
+      { id: 'r1_24', name: 'José Maria Cereceda Garcia', birthYear: '1939', deathYear: '2019', photo: '', notes: 'Ingeniero Industrial | Nacimiento: Segovia | Fallecimiento: Madrid', parents: ['r1_1', 'r1_2'], spouses: ['r1_25'], children: ['r1_26', 'r1_30', 'r1_34', 'r1_36'] },
+      { id: 'r1_25', name: 'Carmen Serrano Rubiera', birthYear: '1944', deathYear: '', photo: '', notes: 'Nacimiento: Bilbao', parents: [], spouses: ['r1_24'], children: ['r1_26', 'r1_30', 'r1_34', 'r1_36'] },
+      { id: 'r1_26', name: 'Fernando Cereceda Serrano', birthYear: '1966', deathYear: '', photo: '', parents: ['r1_24', 'r1_25'], spouses: ['r1_27'], children: ['r1_28', 'r1_29'] },
+      { id: 'r1_27', name: 'Maria Rubio Gomez', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r1_26'], children: ['r1_28', 'r1_29'] },
+      { id: 'r1_28', name: 'Javier Cereceda Rubio', birthYear: '2005', deathYear: '', photo: '', parents: ['r1_26', 'r1_27'], spouses: [], children: [] },
+      { id: 'r1_29', name: 'Miguel Cereceda Rubio', birthYear: '2009', deathYear: '', photo: '', parents: ['r1_26', 'r1_27'], spouses: [], children: [] },
+      { id: 'r1_30', name: 'José María Cereceda Serrano', birthYear: '1967', deathYear: '', photo: '', parents: ['r1_24', 'r1_25'], spouses: ['r1_31'], children: ['r1_32', 'r1_33'] },
+      { id: 'r1_31', name: 'Maria Cobo Mendiguren', birthYear: '1969', deathYear: '', photo: '', parents: [], spouses: ['r1_30'], children: ['r1_32', 'r1_33'] },
+      { id: 'r1_32', name: 'Gonzalo Cereceda Cobo', birthYear: '2000', deathYear: '', photo: '', parents: ['r1_30', 'r1_31'], spouses: [], children: [] },
+      { id: 'r1_33', name: 'Diego Cereceda Cobo', birthYear: '2004', deathYear: '', photo: '', parents: ['r1_30', 'r1_31'], spouses: [], children: [] },
+      { id: 'r1_34', name: 'Iñigo Cereceda Serrano', birthYear: '1969', deathYear: '', photo: '', parents: ['r1_24', 'r1_25'], spouses: ['r1_35'], children: [] },
+      { id: 'r1_35', name: 'Gemma Garcia Perez', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r1_34'], children: [] },
+      { id: 'r1_36', name: 'Carmen Cereceda Serrano', birthYear: '1974', deathYear: '', photo: '', parents: ['r1_24', 'r1_25'], spouses: ['r1_37'], children: ['r1_38', 'r1_39'] },
+      { id: 'r1_37', name: 'Luis Landa Canosa', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r1_36'], children: ['r1_38', 'r1_39'] },
+      { id: 'r1_38', name: 'Jaime Landa Cereceda', birthYear: '', deathYear: '', photo: '', parents: ['r1_36', 'r1_37'], spouses: [], children: [] },
+      { id: 'r1_39', name: 'Ines Landa Cereceda', birthYear: '', deathYear: '', photo: '', parents: ['r1_36', 'r1_37'], spouses: [], children: [] },
+
+      // Hijo 1.3: Carlos Cereceda Garcia y Mª del Carmen Vicente Navarro
+      { id: 'r1_40', name: 'Carlos Cereceda Garcia', birthYear: '1940', deathYear: '', photo: '', notes: 'Nacimiento: Madrid', parents: ['r1_1', 'r1_2'], spouses: ['r1_41'], children: ['r1_42', 'r1_50', 'r1_54', 'r1_55', 'r1_56'] },
+      { id: 'r1_41', name: 'Mª del Carmen Vicente Navarro', birthYear: '1945', deathYear: '', photo: '', notes: 'Nacimiento: La Coruña', parents: [], spouses: ['r1_40'], children: ['r1_42', 'r1_50', 'r1_54', 'r1_55', 'r1_56'] },
+      { id: 'r1_42', name: 'Marta Cereceda Vicente', birthYear: '1967', deathYear: '', photo: '', parents: ['r1_40', 'r1_41'], spouses: ['r1_43'], children: ['r1_44', 'r1_46', 'r1_49'] },
+      { id: 'r1_43', name: 'Humberto Martinez-Fresneda Osorio', birthYear: '1962', deathYear: '', photo: '', parents: [], spouses: ['r1_42'], children: ['r1_44', 'r1_46', 'r1_49'] },
+      { id: 'r1_44', name: 'Rocio Martinez-Fresneda Cereceda', birthYear: '1993', deathYear: '', photo: '', parents: ['r1_42', 'r1_43'], spouses: [], children: ['r1_45'] },
+      { id: 'r1_45', name: 'Alan Olmos Martinez-Fresneda', birthYear: '', deathYear: '', photo: '', parents: ['r1_44'], spouses: [], children: [] },
+      { id: 'r1_46', name: 'Ignacio Martinez-Fresneda Cereceda', birthYear: '1995', deathYear: '', photo: '', parents: ['r1_42', 'r1_43'], spouses: ['r1_47'], children: ['r1_48'] },
+      { id: 'r1_47', name: 'Andrea Burgos Garcia', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r1_46'], children: ['r1_48'] },
+      { id: 'r1_48', name: 'Nicolás Martinez-Fresneda Burgos', birthYear: '', deathYear: '', photo: '', parents: ['r1_46', 'r1_47'], spouses: [], children: [] },
+      { id: 'r1_49', name: 'Pablo Martinez-Fresneda Cereceda', birthYear: '1999', deathYear: '', photo: '', parents: ['r1_42', 'r1_43'], spouses: [], children: [] },
+      { id: 'r1_50', name: 'Carlos Cereceda Vicente', birthYear: '1969', deathYear: '', photo: '', parents: ['r1_40', 'r1_41'], spouses: ['r1_51'], children: ['r1_52', 'r1_53'] },
+      { id: 'r1_51', name: 'Ana López Siguero', birthYear: '1969', deathYear: '', photo: '', parents: [], spouses: ['r1_50'], children: ['r1_52', 'r1_53'] },
+      { id: 'r1_52', name: 'Paula Cereceda López', birthYear: '2001', deathYear: '', photo: '', parents: ['r1_50', 'r1_51'], spouses: [], children: [] },
+      { id: 'r1_53', name: 'Manuela Cereceda López', birthYear: '2003', deathYear: '', photo: '', parents: ['r1_50', 'r1_51'], spouses: [], children: [] },
+      { id: 'r1_54', name: 'Fco. Javier Cereceda Vicente', birthYear: '1970', deathYear: '', photo: '', parents: ['r1_40', 'r1_41'], spouses: [], children: [] },
+      { id: 'r1_55', name: 'Maria de las Nieves Cereceda Vicente', birthYear: '1973', deathYear: '', photo: '', parents: ['r1_40', 'r1_41'], spouses: [], children: [] },
+      { id: 'r1_56', name: 'Almudena Cereceda Vicente', birthYear: '1979', deathYear: '', photo: '', parents: ['r1_40', 'r1_41'], spouses: [], children: [] },
+
+      // =======================================================================
+      // RAMA 2: MATRIMONIO CERECEDA HERNANDEZ
+      // =======================================================================
+      { id: 'r2_1', name: 'Mariano Cereceda Delgado', birthYear: '1911', deathYear: '1979', photo: '', notes: 'Nacimiento: Segovia | Fallecimiento: Segovia', parents: ['root_1', 'root_2'], spouses: ['r2_2'], children: ['r2_3', 'r2_7', 'r2_13', 'r2_23', 'r2_27', 'r2_33', 'r2_34'] },
+      { id: 'r2_2', name: 'Mercedes Hernandez Miranda', birthYear: '1919', deathYear: '1992', photo: '', notes: 'Nacimiento: Segovia | Fallecimiento: Segovia', parents: [], spouses: ['r2_1'], children: ['r2_3', 'r2_7', 'r2_13', 'r2_23', 'r2_27', 'r2_33', 'r2_34'] },
+
+      // Hijo 2.1: Mariano Cereceda Hernandez y Pilar Sanz-Aranguez
+      { id: 'r2_3', name: 'Mariano Cereceda Hernandez', birthYear: '1940', deathYear: '2015', photo: '', parents: ['r2_1', 'r2_2'], spouses: ['r2_4'], children: ['r2_5', 'r2_6'] },
+      { id: 'r2_4', name: 'Pilar Sanz-Aranguez', birthYear: '1936', deathYear: '', photo: '', parents: [], spouses: ['r2_3'], children: ['r2_5', 'r2_6'] },
+      { id: 'r2_5', name: 'Jacobo Cereceda Sanz-Aranguez', birthYear: '1973', deathYear: '', photo: '', parents: ['r2_3', 'r2_4'], spouses: [], children: [] },
+      { id: 'r2_6', name: 'Patricia Cereceda Sanz-Aranguez', birthYear: '1969', deathYear: '', photo: '', parents: ['r2_3', 'r2_4'], spouses: [], children: [] },
+
+      // Hijo 2.2: Javier Cereceda Hernandez y Maria Teresa Rodriguez García-Gascón
+      { id: 'r2_7', name: 'Javier Cereceda Hernandez', birthYear: '1942', deathYear: '', photo: '', parents: ['r2_1', 'r2_2'], spouses: ['r2_8'], children: ['r2_9', 'r2_10', 'r2_11', 'r2_12'] },
+      { id: 'r2_8', name: 'Maria Teresa Rodriguez García-Gascón', birthYear: '1944', deathYear: '', photo: '', parents: [], spouses: ['r2_7'], children: ['r2_9', 'r2_10', 'r2_11', 'r2_12'] },
+      { id: 'r2_9', name: 'Alvaro Cereceda Rodriguez', birthYear: '1971', deathYear: '', photo: '', parents: ['r2_7', 'r2_8'], spouses: [], children: [] },
+      { id: 'r2_10', name: 'Bruno Cereceda Rodriguez', birthYear: '1972', deathYear: '', photo: '', parents: ['r2_7', 'r2_8'], spouses: [], children: [] },
+      { id: 'r2_11', name: 'Carla Cereceda Rodriguez', birthYear: '1973', deathYear: '', photo: '', parents: ['r2_7', 'r2_8'], spouses: [], children: [] },
+      { id: 'r2_12', name: 'Daniel Cereceda Rodriguez', birthYear: '1975', deathYear: '', photo: '', parents: ['r2_7', 'r2_8'], spouses: [], children: [] },
+
+      // Hijo 2.3: Mercedes Cereceda Hernandez y Jaime Del Campo
+      { id: 'r2_13', name: 'Mercedes Cereceda Hernandez', birthYear: '1943', deathYear: '', photo: '', parents: ['r2_1', 'r2_2'], spouses: ['r2_14'], children: ['r2_15', 'r2_16', 'r2_20', 'r2_22'] },
+      { id: 'r2_14', name: 'Jaime Del Campo', birthYear: '1941', deathYear: '', photo: '', parents: [], spouses: ['r2_13'], children: ['r2_15', 'r2_16', 'r2_20', 'r2_22'] },
+      { id: 'r2_15', name: 'Guillermo Del Campo Cereceda', birthYear: '1966', deathYear: '', photo: '', parents: ['r2_13', 'r2_14'], spouses: [], children: [] },
+      { id: 'r2_16', name: 'Ohita Del Campo Cereceda', birthYear: '1968', deathYear: '', photo: '', parents: ['r2_13', 'r2_14'], spouses: ['r2_17'], children: ['r2_18', 'r2_19'] },
+      { id: 'r2_17', name: 'Jorge Dominguez', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r2_16'], children: ['r2_18', 'r2_19'] },
+      { id: 'r2_18', name: 'Teresa Dominguez Del Campo', birthYear: '1992', deathYear: '', photo: '', parents: ['r2_16', 'r2_17'], spouses: [], children: [] },
+      { id: 'r2_19', name: 'Pablo Dominguez Del Campo', birthYear: '', deathYear: '', photo: '', parents: ['r2_16', 'r2_17'], spouses: [], children: [] },
+      { id: 'r2_20', name: 'Blanca Del Campo Cereceda', birthYear: '1969', deathYear: '', photo: '', parents: ['r2_13', 'r2_14'], spouses: ['r2_21'], children: [] },
+      { id: 'r2_21', name: 'Fran', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r2_20'], children: [] },
+      { id: 'r2_22', name: 'Maria Del Campo Cereceda', birthYear: '1975', deathYear: '', photo: '', parents: ['r2_13', 'r2_14'], spouses: [], children: [] },
+
+      // Hijo 2.4: Fernando Cereceda Hernandez y Cristina Barbero
+      { id: 'r2_23', name: 'Fernando Cereceda Hernandez', birthYear: '1944', deathYear: '2025', photo: '', parents: ['r2_1', 'r2_2'], spouses: ['r2_24'], children: ['r2_25', 'r2_26'] },
+      { id: 'r2_24', name: 'Cristina Barbero', birthYear: '1949', deathYear: '2025', photo: '', parents: [], spouses: ['r2_23'], children: ['r2_25', 'r2_26'] },
+      { id: 'r2_25', name: 'Pablo Cereceda Barbero', birthYear: '1972', deathYear: '', photo: '', parents: ['r2_23', 'r2_24'], spouses: [], children: [] },
+      { id: 'r2_26', name: 'Pedro Cereceda Barbero', birthYear: '1981', deathYear: '', photo: '', parents: ['r2_23', 'r2_24'], spouses: [], children: [] },
+
+      // Hijo 2.5: Marisa Cereceda Hernández y Ramón Fernández-Vega
+      { id: 'r2_27', name: 'Marisa Cereceda Hernández', birthYear: '1946', deathYear: '', photo: '', parents: ['r2_1', 'r2_2'], spouses: ['r2_28'], children: ['r2_29', 'r2_32'] },
+      { id: 'r2_28', name: 'Ramón Fernández-Vega', birthYear: '1942', deathYear: '', photo: '', parents: [], spouses: ['r2_27'], children: ['r2_29', 'r2_32'] },
+      { id: 'r2_29', name: 'Ana Fernandez-Vega Cereceda', birthYear: '1976', deathYear: '', photo: '', parents: ['r2_27', 'r2_28'], spouses: ['r2_30'], children: ['r2_31'] },
+      { id: 'r2_30', name: 'Orlando', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r2_29'], children: ['r2_31'] },
+      { id: 'r2_31', name: 'Alejandra', birthYear: '', deathYear: '', photo: '', parents: ['r2_29', 'r2_30'], spouses: [], children: [] },
+      { id: 'r2_32', name: 'Mariana Fernandez-Vega Cereceda', birthYear: '1979', deathYear: '', photo: '', parents: ['r2_27', 'r2_28'], spouses: [], children: [] },
+
+      // Hijo 2.6: Juan Ignacio Cereceda Hernández
+      { id: 'r2_33', name: 'Juan Ignacio Cereceda Hernández', birthYear: '1948', deathYear: '2025', photo: '', parents: ['r2_1', 'r2_2'], spouses: [], children: [] },
+
+      // Hijo 2.7: Ana Cereceda Hernández y Antonio Valladares Villán
+      { id: 'r2_34', name: 'Ana Cereceda Hernández', birthYear: '1950', deathYear: '', photo: '', parents: ['r2_1', 'r2_2'], spouses: ['r2_35'], children: ['r2_36', 'r2_37', 'r2_38', 'r2_39'] },
+      { id: 'r2_35', name: 'Antonio Valladares Villán', birthYear: '', deathYear: '', photo: '', parents: [], spouses: ['r2_34'], children: ['r2_36', 'r2_37', 'r2_38', 'r2_39'] },
+      { id: 'r2_36', name: 'Lucas Valladares Cereceda', birthYear: '1978', deathYear: '1978', photo: '', parents: ['r2_34', 'r2_35'], spouses: [], children: [] },
+      { id: 'r2_37', name: 'Mar Valladares Cereceda', birthYear: '1979', deathYear: '', photo: '', parents: ['r2_34', 'r2_35'], spouses: [], children: [] },
+      { id: 'r2_38', name: 'Pablo Valladares Cereceda', birthYear: '1981', deathYear: '', photo: '', parents: ['r2_34', 'r2_35'], spouses: [], children: [] },
+      { id: 'r2_39', name: 'Ignacio Valladares Cereceda', birthYear: '1983', deathYear: '', photo: '', parents: ['r2_34', 'r2_35'], spouses: [], children: [] },
+
+      // =======================================================================
+      // RAMA 3: MATRIMONIO CERECEDA BABE
+      // =======================================================================
+      { id: 'r3_1', name: 'Luis Cereceda Delgado', birthYear: '1914', deathYear: '1993', photo: '', notes: 'Nacimiento: Segovia', parents: ['root_1', 'root_2'], spouses: ['r3_2'], children: ['r3_3', 'r3_8', 'r3_14', 'r3_15', 'r3_19'] },
+      { id: 'r3_2', name: 'Socorro Babé Delgado', birthYear: '1917', deathYear: '', photo: '', notes: 'Nacimiento: Madrid', parents: [], spouses: ['r3_1'], children: ['r3_3', 'r3_8', 'r3_14', 'r3_15', 'r3_19'] },
+
+      // Hijo 3.1: Luis Maria Cereceda Babé y Rosario Payret y Blasco
+      { id: 'r3_3', name: 'Luis Maria Cereceda Babé', birthYear: '', deathYear: '', photo: '', parents: ['r3_1', 'r3_2'], spouses: ['r3_4'], children: ['r3_5', 'r3_6', 'r3_7'] },
+      { id: 'r3_4', name: 'Rosario Payret y Blasco', birthYear: '1946', deathYear: '', photo: '', parents: [], spouses: ['r3_3'], children: ['r3_5', 'r3_6', 'r3_7'] },
+      { id: 'r3_5', name: 'Maria Elena Cereceda Payret', birthYear: '', deathYear: '', photo: '', parents: ['r3_3', 'r3_4'], spouses: [], children: [] },
+      { id: 'r3_6', name: 'Luis Ivan Cereceda Payret', birthYear: '', deathYear: '', photo: '', parents: ['r3_3', 'r3_4'], spouses: [], children: [] },
+      { id: 'r3_7', name: 'Rafael Cereceda Payret', birthYear: '', deathYear: '', photo: '', parents: ['r3_3', 'r3_4'], spouses: [], children: [] },
+
+      // Hijo 3.2: Maria José Cereceda Babé y Joaquín Serrano Gonzalez Babé
+      { id: 'r3_8', name: 'Maria José Cereceda Babé', birthYear: '1947', deathYear: '', photo: '', parents: ['r3_1', 'r3_2'], spouses: ['r3_9'], children: ['r3_10', 'r3_11', 'r3_12', 'r3_13'] },
+      { id: 'r3_9', name: 'Joaquín Serrano Gonzalez Babé', birthYear: '1937', deathYear: '', photo: '', parents: [], spouses: ['r3_8'], children: ['r3_10', 'r3_11', 'r3_12', 'r3_13'] },
+      { id: 'r3_10', name: 'Marta Serrano Cereceda', birthYear: '1974', deathYear: '', photo: '', parents: ['r3_8', 'r3_9'], spouses: [], children: [] },
+      { id: 'r3_11', name: 'Covadonga Serrano Cereceda', birthYear: '1975', deathYear: '', photo: '', parents: ['r3_8', 'r3_9'], spouses: [], children: [] },
+      { id: 'r3_12', name: 'Irene Serrano Cereceda', birthYear: '1978', deathYear: '', photo: '', parents: ['r3_8', 'r3_9'], spouses: [], children: [] },
+      { id: 'r3_13', name: 'Marian Serrano Cereceda', birthYear: '1985', deathYear: '', photo: '', parents: ['r3_8', 'r3_9'], spouses: [], children: [] },
+
+      // Hijo 3.3: Maria Elena Cereceda Babé
+      { id: 'r3_14', name: 'Maria Elena Cereceda Babé', birthYear: '', deathYear: '', photo: '', parents: ['r3_1', 'r3_2'], spouses: [], children: [] },
+
+      // Hijo 3.4: Maria Cereceda Babé y Carlos Manrique Carreño
+      { id: 'r3_15', name: 'Maria Cereceda Babé', birthYear: '', deathYear: '', photo: '', parents: ['r3_1', 'r3_2'], spouses: ['r3_16'], children: ['r3_17', 'r3_18'] },
+      { id: 'r3_16', name: 'Carlos Manrique Carreño', birthYear: '1953', deathYear: '', photo: '', parents: [], spouses: ['r3_15'], children: ['r3_17', 'r3_18'] },
+      { id: 'r3_17', name: 'Cristina Manrique Cereceda', birthYear: '', deathYear: '', photo: '', parents: ['r3_15', 'r3_16'], spouses: [], children: [] },
+      { id: 'r3_18', name: 'Rocio Manrique Cereceda', birthYear: '', deathYear: '', photo: '', parents: ['r3_15', 'r3_16'], spouses: [], children: [] },
+
+      // Hijo 3.5: Cristina Cereceda Babé y José María Diaz Perpiñan
+      { id: 'r3_19', name: 'Cristina Cereceda Babé', birthYear: '', deathYear: '', photo: '', parents: ['r3_1', 'r3_2'], spouses: ['r3_20'], children: [] },
+      { id: 'r3_20', name: 'José María Diaz Perpiñan', birthYear: '1957', deathYear: '', photo: '', parents: [], spouses: ['r3_19'], children: [] }
+    ];
+
+    /**
+     * =========================================================================
+     * 2. ESTADO GLOBAL Y REFERENCIAS AL DOM
+     * =========================================================================
+     */
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const clientSessionId = 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const LOCAL_STORAGE_KEY = 'familia_cereceda_tree_local_v1';
+    const PIN_SESSION_KEY = 'familia_cereceda_pin_ok';
+
+    let storageMode = 'local'; // 'shared-firebase' | 'preview-firebase' | 'local'
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let lastSavedVersion = null;
+    let saveDebounceTimer = null;
+    let isSavingCloud = false;
+    let pendingCloudSave = false;
+    let editUnlocked = !FAMILY_EDIT_PIN || sessionStorage.getItem(PIN_SESSION_KEY) === '1';
+
+    const AVATAR_COLORS = [
+      '#5C8272', '#C87D55', '#5E7E8B', '#9E6B7B',
+      '#7D8F5E', '#B5844E', '#6B7F99', '#8E7499',
+      '#4F8A8B', '#C26D53', '#6E8B5E', '#A67C52'
+    ];
+
+    let BRANCH_COLORS = {
+      r1_1: '#5C8272', // Cereceda García (Verde salvia)
+      r2_1: '#C87D55', // Cereceda Hernández (Terracota)
+      r3_1: '#5E7E8B'  // Cereceda Babé (Azul pizarra)
+    };
+
+    let people = [];
+    let familyGroups = [];
+    let selectedId = null;
+    const collapsedUnits = new Set();
+    let branchFilter = 'all';
+    let layoutMode = 'horizontal';
+    let warningsByPerson = new Map();
+    let allWarnings = [];
+    let editWarningTimer = null;
+    let lastLayoutBounds = { width: 800, height: 600 };
+
+    // Estado de pan & zoom del lienzo
+    let scale = 0.85;
+    let translateX = 40;
+    let translateY = 40;
+    let isPanning = false;
+    let panMoved = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let lastTouchDist = null;
+
+    // Referencias principales al DOM
+    const viewport = document.getElementById('canvas-viewport');
+    const stage = document.getElementById('tree-stage');
+    const treeSvg = document.getElementById('tree-svg');
+    const treeNodes = document.getElementById('tree-nodes');
+    const drawer = document.getElementById('edit-drawer');
+    const inputName = document.getElementById('edit-name');
+    const inputBirth = document.getElementById('edit-birth');
+    const inputDeath = document.getElementById('edit-death');
+    const inputNotes = document.getElementById('edit-notes');
+    const photoUpload = document.getElementById('photo-upload');
+    const btnRemovePhoto = document.getElementById('btn-remove-photo');
+    const btnUnlockEdit = document.getElementById('btn-unlock-edit');
+    const searchInput = document.getElementById('search-input');
+    const searchResults = document.getElementById('search-results');
+
+    /**
+     * =========================================================================
+     * 3. FUNCIONES AUXILIARES, PIN OPCIONAL Y ALMACENAMIENTO COLABORATIVO
+     * =========================================================================
+     */
+    function getPerson(id) {
+      return people.find(p => p.id === id) || null;
+    }
+
+    function generateId() {
+      return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getInitials(name) {
+      const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) return '?';
+      if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+      return (words[0][0] + words[1][0]).toUpperCase();
+    }
+
+    function getAvatarColor(id) {
+      let hash = 0;
+      const str = String(id || '');
+      for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
+      }
+      return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+    }
+
+    function normalizeSearch(str) {
+      return String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const tones = {
+        info: 'bg-sage-700 text-white',
+        warning: 'bg-amber-600 text-white',
+        error: 'bg-red-600 text-white'
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium ${tones[type] || tones.info} transition-opacity duration-300`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    function showConfirmModal(title, message, onConfirm) {
+      const backdrop = document.getElementById('modal-backdrop');
+      const titleEl = document.getElementById('modal-title');
+      const msgEl = document.getElementById('modal-message');
+      const btnCancel = document.getElementById('modal-btn-cancel');
+      const btnConfirm = document.getElementById('modal-btn-confirm');
+      if (!backdrop) return;
+
+      titleEl.textContent = title;
+      msgEl.textContent = message;
+      backdrop.classList.remove('hidden');
+
+      const cleanup = () => {
+        backdrop.classList.add('hidden');
+        btnCancel.onclick = null;
+        btnConfirm.onclick = null;
+        backdrop.onclick = null;
+      };
+
+      btnCancel.onclick = cleanup;
+      backdrop.onclick = (e) => {
+        if (e.target === backdrop) cleanup();
+      };
+      btnConfirm.onclick = () => {
+        cleanup();
+        if (typeof onConfirm === 'function') onConfirm();
+      };
+    }
+
+    function updateDrawerEditLockState() {
+      const locked = Boolean(FAMILY_EDIT_PIN) && !editUnlocked;
+      inputName.readOnly = locked;
+      inputBirth.readOnly = locked;
+      inputDeath.readOnly = locked;
+      inputNotes.readOnly = locked;
+      if (btnUnlockEdit) {
+        btnUnlockEdit.classList.toggle('hidden', !locked);
+      }
+    }
+
+    function requireEditAccess(onGranted) {
+      if (!FAMILY_EDIT_PIN || editUnlocked) {
+        if (typeof onGranted === 'function') onGranted();
+        return true;
+      }
+
+      const backdrop = document.getElementById('pin-modal-backdrop');
+      const pinInput = document.getElementById('pin-modal-input');
+      const pinError = document.getElementById('pin-modal-error');
+      const btnCancel = document.getElementById('pin-btn-cancel');
+      const btnConfirm = document.getElementById('pin-btn-confirm');
+      if (!backdrop) return false;
+
+      pinInput.value = '';
+      pinError.classList.add('hidden');
+      backdrop.classList.remove('hidden');
+      setTimeout(() => pinInput.focus(), 50);
+
+      const cleanup = () => {
+        backdrop.classList.add('hidden');
+        btnCancel.onclick = null;
+        btnConfirm.onclick = null;
+        pinInput.onkeydown = null;
+        backdrop.onclick = null;
+      };
+
+      const verify = () => {
+        if (pinInput.value.trim() === String(FAMILY_EDIT_PIN).trim()) {
+          editUnlocked = true;
+          try { sessionStorage.setItem(PIN_SESSION_KEY, '1'); } catch {}
+          updateDrawerEditLockState();
+          cleanup();
+          showToast('Edición desbloqueada');
+          if (typeof onGranted === 'function') onGranted();
+        } else {
+          pinError.classList.remove('hidden');
+          pinInput.select();
+        }
+      };
+
+      btnCancel.onclick = cleanup;
+      backdrop.onclick = (e) => { if (e.target === backdrop) cleanup(); };
+      btnConfirm.onclick = verify;
+      pinInput.onkeydown = (e) => {
+        if (e.key === 'Enter') verify();
+        if (e.key === 'Escape') cleanup();
+      };
+      return false;
+    }
+
+    function getSubtreeIds(rootPersonId) {
+      const root = getPerson(rootPersonId);
+      if (!root) return new Set();
+
+      const visible = new Set();
+      const queue = [root.id];
+      for (const spId of (root.spouses || [])) {
+        if (getPerson(spId)) queue.push(spId);
+      }
+
+      while (queue.length > 0) {
+        const currId = queue.shift();
+        if (visible.has(currId)) continue;
+        visible.add(currId);
+        const curr = getPerson(currId);
+        if (!curr) continue;
+        for (const spId of (curr.spouses || [])) {
+          if (getPerson(spId) && !visible.has(spId)) {
+            visible.add(spId);
+          }
+        }
+        for (const chId of (curr.children || [])) {
+          if (getPerson(chId) && !visible.has(chId)) {
+            queue.push(chId);
+          }
+        }
+      }
+      return visible;
+    }
+
+    function getShortGroupLabel(person) {
+      const cleanName = String(person?.name || '').trim().replace(/\s+/g, ' ');
+      if (!cleanName) return 'Sin nombre';
+      const words = cleanName.split(' ');
+      if (words.length <= 3) return cleanName;
+      return words.slice(0, 3).join(' ');
+    }
+
+    function computeFamilyGroups() {
+      const personMap = new Map(people.map(p => [p.id, p]));
+      const visitedSpouseUnits = new Set();
+      const trueRootUnits = [];
+
+      for (const p of people) {
+        if (visitedSpouseUnits.has(p.id)) continue;
+
+        const unitMembers = [];
+        const q = [p.id];
+        visitedSpouseUnits.add(p.id);
+
+        while (q.length > 0) {
+          const cid = q.shift();
+          unitMembers.push(cid);
+          const cObj = personMap.get(cid);
+          for (const spId of (cObj?.spouses || [])) {
+            if (personMap.has(spId) && !visitedSpouseUnits.has(spId)) {
+              visitedSpouseUnits.add(spId);
+              q.push(spId);
+            }
+          }
+        }
+
+        const hasParentsInTree = unitMembers.some(mId =>
+          (personMap.get(mId)?.parents || []).some(pid => personMap.has(pid))
+        );
+
+        if (!hasParentsInTree) {
+          unitMembers.sort((a, b) => (personMap.get(b)?.children?.length || 0) - (personMap.get(a)?.children?.length || 0));
+          const repId = unitMembers[0];
+          const subtree = getSubtreeIds(repId);
+          trueRootUnits.push({
+            id: repId,
+            members: unitMembers,
+            count: subtree.size,
+            subtree
+          });
+        }
+      }
+
+      const groups = [];
+      const coveredRoots = new Set();
+
+      if (personMap.has('r1_1') && personMap.has('r2_1') && personMap.has('r3_1')) {
+        const preset = [
+          { id: 'r1_1', label: 'Cereceda García', color: '#5C8272' },
+          { id: 'r2_1', label: 'Cereceda Hernández', color: '#C87D55' },
+          { id: 'r3_1', label: 'Cereceda Babé', color: '#5E7E8B' }
+        ];
+        for (const b of preset) {
+          const sub = getSubtreeIds(b.id);
+          const rep = personMap.get(b.id);
+          const coupleIds = [b.id, ...(rep?.spouses || []).filter(id => personMap.has(id))];
+          groups.push({
+            id: b.id,
+            label: b.label,
+            fullLabel: coupleIds.map(id => personMap.get(id)?.name).filter(Boolean).join(' & '),
+            count: sub.size,
+            color: b.color
+          });
+        }
+        coveredRoots.add('root_1');
+        coveredRoots.add('root_2');
+      }
+
+      const realRoots = trueRootUnits.filter(u =>
+        !u.members.some(m => coveredRoots.has(m)) && u.count >= 2
+      );
+
+      if (groups.length === 0 && realRoots.length === 1) {
+        const mainRoot = realRoots[0];
+        const childIds = new Set();
+        for (const mId of mainRoot.members) {
+          for (const cId of (personMap.get(mId)?.children || [])) {
+            if (personMap.has(cId)) childIds.add(cId);
+          }
+        }
+        const childBranches = Array.from(childIds).map(cId => {
+          const rep = personMap.get(cId);
+          const coupleIds = [cId, ...(rep?.spouses || []).filter(id => personMap.has(id))];
+          return {
+            id: cId,
+            label: getShortGroupLabel(rep),
+            fullLabel: coupleIds.map(id => personMap.get(id)?.name).filter(Boolean).join(' & '),
+            count: getSubtreeIds(cId).size
+          };
+        }).filter(b => b.count >= 2);
+
+        if (childBranches.length >= 2) {
+          childBranches.sort((a, b) => b.count - a.count);
+          childBranches.forEach((b, idx) => {
+            groups.push({
+              ...b,
+              color: AVATAR_COLORS[idx % AVATAR_COLORS.length]
+            });
+          });
+          return groups;
+        }
+      }
+
+      const candidateRoots = realRoots.length > 0 ? realRoots : trueRootUnits.filter(u => !u.members.some(m => coveredRoots.has(m)));
+      candidateRoots.sort((a, b) => b.count - a.count || (personMap.get(a.id)?.name || '').localeCompare(personMap.get(b.id)?.name || ''));
+
+      const startColorIdx = groups.length;
+      candidateRoots.forEach((u, idx) => {
+        const rep = personMap.get(u.id);
+        const fullLabel = u.members.map(id => personMap.get(id)?.name).filter(Boolean).join(' & ');
+        groups.push({
+          id: u.id,
+          label: getShortGroupLabel(rep),
+          fullLabel,
+          count: u.count,
+          color: AVATAR_COLORS[(startColorIdx + idx) % AVATAR_COLORS.length]
+        });
+      });
+
+      return groups;
+    }
+
+    function initBranchColors() {
+      familyGroups = computeFamilyGroups();
+      BRANCH_COLORS = {};
+      for (const g of familyGroups) {
+        BRANCH_COLORS[g.id] = g.color;
+      }
+    }
+
+    // Indicador visual de estado de guardado y sincronización
+    function setSyncStatus(text, tone = 'saved', title = '') {
+      const el = document.getElementById('sync-status-label');
+      if (!el) return;
+      if (!text) {
+        el.classList.add('hidden');
+        return;
+      }
+      const tones = {
+        saved: 'bg-sage-50 text-sage-700 border-sage-200',
+        live: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        loading: 'bg-amber-50 text-amber-800 border-amber-200',
+        local: 'bg-cream-100 text-gray-600 border-cream-200',
+        error: 'bg-red-50 text-red-700 border-red-200'
+      };
+      el.className = `text-[10px] font-medium px-1.5 py-0.5 rounded-md border whitespace-nowrap ${tones[tone] || tones.saved}`;
+      el.textContent = text;
+      el.title = title || text;
+    }
+
+    function hasCustomFirebaseConfig() {
+      return Boolean(
+        SHARED_FIREBASE_CONFIG &&
+        SHARED_FIREBASE_CONFIG.apiKey &&
+        SHARED_FIREBASE_CONFIG.projectId &&
+        !SHARED_FIREBASE_CONFIG.apiKey.startsWith('TU_')
+      );
+    }
+
+    function getCloudRefs() {
+      if (!db) return null;
+      if (storageMode === 'shared-firebase') {
+        return {
+          metaRef: doc(db, 'shared_trees', SHARED_TREE_ID),
+          chunksCol: collection(db, 'shared_trees', SHARED_TREE_ID, 'chunks'),
+          chunkRef: (idx) => doc(db, 'shared_trees', SHARED_TREE_ID, 'chunks', `chunk_${idx}`)
+        };
+      }
+      if (storageMode === 'preview-firebase' && currentUser) {
+        return {
+          metaRef: doc(db, 'artifacts', appId, 'users', currentUser.uid, 'family_tree_meta', 'current'),
+          chunksCol: collection(db, 'artifacts', appId, 'users', currentUser.uid, 'family_tree_chunks'),
+          chunkRef: (idx) => doc(db, 'artifacts', appId, 'users', currentUser.uid, 'family_tree_chunks', `chunk_${idx}`)
+        };
+      }
+      return null;
+    }
+
+    // Divide el árbol en bloques seguros por tamaño para admitir árboles grandes (1.000+ personas)
+    function buildChunks(peopleList) {
+      const MAX_CHUNK_CHARS = 350000;
+      const MAX_ITEMS = 150;
+      const chunks = [];
+      let current = [];
+      let currentSize = 2;
+
+      for (const person of peopleList) {
+        const serialized = JSON.stringify(person);
+        if (current.length > 0 && (current.length >= MAX_ITEMS || currentSize + serialized.length > MAX_CHUNK_CHARS)) {
+          chunks.push(current);
+          current = [];
+          currentSize = 2;
+        }
+        current.push(person);
+        currentSize += serialized.length + 1;
+      }
+      if (current.length > 0) chunks.push(current);
+      return chunks;
+    }
+
+    function loadInitialData() {
+      if (!hasCustomFirebaseConfig() && typeof __firebase_config === 'undefined') {
+        try {
+          const savedLocal = localStorage.getItem(LOCAL_STORAGE_KEY);
+          if (savedLocal) {
+            const parsed = JSON.parse(savedLocal);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              people = parsed;
+              initBranchColors();
+              return;
+            }
+          }
+        } catch {}
+      }
+      people = JSON.parse(JSON.stringify(INITIAL_DATA));
+      initBranchColors();
+    }
+
+    function saveLocalBackup() {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(people));
+      } catch {
+        // Ignorar si supera cuota de localStorage (ej. muchas fotos en modo local)
+      }
+    }
+
+    async function loadChunksFromCloud(meta, isInitialLoad = true) {
+      const refs = getCloudRefs();
+      if (!refs || !meta || !meta.chunkCount) return false;
+      setSyncStatus('Cargando...', 'loading');
+      try {
+        const snap = await getDocs(refs.chunksCol);
+        const docs = [];
+        snap.forEach(d => docs.push(d.data()));
+        docs.sort((a, b) => (a.index || 0) - (b.index || 0));
+
+        const assembled = [];
+        for (const chunkDoc of docs) {
+          if (typeof chunkDoc.index === 'number' && chunkDoc.index < meta.chunkCount) {
+            if (meta.version && chunkDoc.version && chunkDoc.version !== meta.version) continue;
+            const parsed = JSON.parse(chunkDoc.itemsJson || '[]');
+            if (Array.isArray(parsed)) assembled.push(...parsed);
+          }
+        }
+
+        if (assembled.length > 0) {
+          people = assembled;
+          if (isInitialLoad) {
+            collapsedUnits.clear();
+            branchFilter = 'all';
+          } else if (branchFilter !== 'all' && !getPerson(branchFilter)) {
+            branchFilter = 'all';
+          }
+
+          initBranchColors();
+          renderBranchButtons();
+          renderTree();
+
+          if (isInitialLoad) {
+            centerTree();
+          } else if (selectedId) {
+            const updatedSelected = getPerson(selectedId);
+            if (updatedSelected) {
+              const activeEl = document.activeElement;
+              if (activeEl !== inputName) inputName.value = updatedSelected.name || '';
+              if (activeEl !== inputBirth) inputBirth.value = updatedSelected.birthYear || '';
+              if (activeEl !== inputDeath) inputDeath.value = updatedSelected.deathYear || '';
+              if (activeEl !== inputNotes) inputNotes.value = updatedSelected.notes || '';
+              updateDrawerAvatar(updatedSelected);
+              updateDrawerWarnings(selectedId);
+            } else {
+              closeDrawer();
+            }
+          }
+
+          setSyncStatus(
+            storageMode === 'shared-firebase' ? '● En vivo' : 'Guardado',
+            storageMode === 'shared-firebase' ? 'live' : 'saved'
+          );
+          return true;
+        }
+      } catch (err) {
+        console.error('Error al cargar el árbol guardado:', err);
+        setSyncStatus('Error al cargar', 'error');
+      }
+      return false;
+    }
+
+    async function initCloudStorage() {
+      try {
+        let firebaseConfig = null;
+
+        if (hasCustomFirebaseConfig()) {
+          storageMode = 'shared-firebase';
+          firebaseConfig = SHARED_FIREBASE_CONFIG;
+        } else if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+          storageMode = 'preview-firebase';
+          firebaseConfig = typeof __firebase_config === 'string'
+            ? JSON.parse(__firebase_config)
+            : __firebase_config;
+        } else {
+          storageMode = 'local';
+          setSyncStatus('Solo local', 'local', 'Configura Firebase en el archivo para sincronizar entre familiares');
+          return;
+        }
+
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        setSyncStatus('Conectando...', 'loading');
+
+        if (storageMode === 'preview-firebase' && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
+        } else {
+          try {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          } catch (authErr) {
+            if (storageMode === 'preview-firebase') throw authErr;
+            console.warn('Inicio anónimo no activado en Firebase; continuando con reglas de Firestore:', authErr);
+          }
+        }
+
+        const refs = getCloudRefs();
+        if (!refs) {
+          setSyncStatus('');
+          return;
+        }
+
+        const metaSnap = await getDoc(refs.metaRef);
+        if (metaSnap.exists()) {
+          const meta = metaSnap.data();
+          if (meta && meta.chunkCount > 0) {
+            lastSavedVersion = meta.version || null;
+            await loadChunksFromCloud(meta, true);
+          } else {
+            setSyncStatus(
+              storageMode === 'shared-firebase' ? '● En vivo' : 'Guardado',
+              storageMode === 'shared-firebase' ? 'live' : 'saved'
+            );
+          }
+        } else {
+          setSyncStatus(
+            storageMode === 'shared-firebase' ? '● En vivo (nuevo)' : 'Listo',
+            storageMode === 'shared-firebase' ? 'live' : 'saved'
+          );
+        }
+
+        // Sincronización en tiempo real entre todos los familiares y vistas
+        onSnapshot(refs.metaRef, async (snap) => {
+          if (!snap.exists()) return;
+          const meta = snap.data();
+          if (!meta || !meta.version || meta.version === lastSavedVersion) return;
+          if (meta.updatedBy && meta.updatedBy === clientSessionId) {
+            lastSavedVersion = meta.version;
+            return;
+          }
+          lastSavedVersion = meta.version;
+          const loaded = await loadChunksFromCloud(meta, false);
+          if (loaded && storageMode === 'shared-firebase') {
+            showToast('Árbol actualizado en tiempo real por un familiar');
+          }
+        }, (err) => {
+          console.error('Error de sincronización:', err);
+          setSyncStatus('Sin conexión', 'error');
+        });
+      } catch (err) {
+        console.warn('Almacenamiento en la nube no disponible en este entorno:', err);
+        storageMode = 'local';
+        setSyncStatus('Solo local', 'local');
+      }
+    }
+
+    async function performCloudSave() {
+      const refs = getCloudRefs();
+      if (!refs) return;
+      if (isSavingCloud) {
+        pendingCloudSave = true;
+        return;
+      }
+
+      isSavingCloud = true;
+      setSyncStatus('Guardando...', 'loading');
+
+      try {
+        const snapshotPeople = people;
+        const chunks = buildChunks(snapshotPeople);
+        const version = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+        lastSavedVersion = version;
+
+        const writePromises = chunks.map((chunk, idx) => {
+          return setDoc(refs.chunkRef(idx), {
+            index: idx,
+            version,
+            itemsJson: JSON.stringify(chunk)
+          });
+        });
+        await Promise.all(writePromises);
+
+        await setDoc(refs.metaRef, {
+          version,
+          updatedBy: clientSessionId,
+          chunkCount: chunks.length,
+          totalPeople: snapshotPeople.length,
+          updatedAt: Date.now()
+        });
+
+        setSyncStatus(
+          storageMode === 'shared-firebase' ? '● En vivo · Guardado' : 'Guardado',
+          storageMode === 'shared-firebase' ? 'live' : 'saved'
+        );
+      } catch (err) {
+        console.error('Error al guardar el árbol:', err);
+        setSyncStatus('Sin guardar', 'error');
+        showToast('No se pudieron guardar los cambios en la nube. Revisa las reglas de Firebase.', 'warning');
+      } finally {
+        isSavingCloud = false;
+        if (pendingCloudSave) {
+          pendingCloudSave = false;
+          performCloudSave();
+        }
+      }
+    }
+
+    function saveData(immediate = false) {
+      if (storageMode === 'local') {
+        saveLocalBackup();
+        setSyncStatus('Guardado local', 'local');
+        return;
+      }
+      if (!getCloudRefs()) return;
+      clearTimeout(saveDebounceTimer);
+      if (immediate) {
+        performCloudSave();
+      } else {
+        setSyncStatus('Guardando...', 'loading');
+        saveDebounceTimer = setTimeout(() => {
+          performCloudSave();
+        }, 700);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 4. VALIDACIÓN DE CONGRUENCIA GENEALÓGICA
+     * =========================================================================
+     */
+    function parseYearNum(str) {
+      const m = String(str || '').match(/\b(1\d{3}|20\d{2})\b/);
+      return m ? parseInt(m[1], 10) : null;
+    }
+
+    function validateTree() {
+      warningsByPerson = new Map();
+      allWarnings = [];
+
+      const addWarning = (person, msg) => {
+        if (!warningsByPerson.has(person.id)) {
+          warningsByPerson.set(person.id, []);
+        }
+        const list = warningsByPerson.get(person.id);
+        if (!list.includes(msg)) {
+          list.push(msg);
+          allWarnings.push({ personId: person.id, name: person.name, message: msg });
+        }
+      };
+
+      for (const p of people) {
+        const bYear = parseYearNum(p.birthYear);
+        const dYear = parseYearNum(p.deathYear);
+
+        if (bYear && dYear && bYear > dYear) {
+          addWarning(p, `El año de nacimiento (${bYear}) es posterior al de fallecimiento (${dYear}).`);
+        }
+        if (bYear && dYear && (dYear - bYear) > 115) {
+          addWarning(p, `Edad registrada inusualmente alta (${dYear - bYear} años).`);
+        }
+
+        for (const parentId of (p.parents || [])) {
+          const parent = getPerson(parentId);
+          if (!parent) continue;
+          const pbYear = parseYearNum(parent.birthYear);
+          const pdYear = parseYearNum(parent.deathYear);
+
+          if (bYear && pbYear && (bYear - pbYear) < 12) {
+            addWarning(p, `Diferencia de edad muy baja (${bYear - pbYear} años) respecto a su progenitor ${parent.name}.`);
+          }
+          if (bYear && pdYear && bYear > pdYear + 1) {
+            addWarning(p, `Nació (${bYear}) después del fallecimiento de ${parent.name} (${pdYear}).`);
+          }
+        }
+      }
+
+      const btnWarnings = document.getElementById('btn-warnings');
+      const countText = document.getElementById('warnings-count-text');
+      const listEl = document.getElementById('warnings-list');
+
+      if (allWarnings.length > 0) {
+        btnWarnings.classList.remove('hidden');
+        btnWarnings.classList.add('flex');
+        countText.textContent = `${allWarnings.length} ${allWarnings.length === 1 ? 'aviso' : 'avisos'}`;
+        listEl.innerHTML = allWarnings.map(w => `
+          <button type="button" data-focus-id="${escapeHtml(w.personId)}" class="w-full text-left px-4 py-2.5 hover:bg-amber-50/80 transition block">
+            <div class="text-xs font-semibold text-gray-800">${escapeHtml(w.name)}</div>
+            <div class="text-[11px] text-amber-800 mt-0.5">${escapeHtml(w.message)}</div>
+          </button>
+        `).join('');
+
+        listEl.querySelectorAll('button[data-focus-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.getElementById('warnings-popover').classList.add('hidden');
+            const pid = btn.dataset.focusId;
+            focusPerson(pid);
+            openDrawer(pid);
+          });
+        });
+      } else {
+        btnWarnings.classList.add('hidden');
+        btnWarnings.classList.remove('flex');
+        document.getElementById('warnings-popover').classList.add('hidden');
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 5. PANEL LATERAL DE EDICIÓN (DRAWER) Y VINCULACIÓN DE FAMILIARES
+     * =========================================================================
+     */
+    function updateDrawerAvatar(p) {
+      const avatarPreview = document.getElementById('drawer-avatar-preview');
+      if (p.photo) {
+        avatarPreview.innerHTML = `<img src="${escapeHtml(p.photo)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-cover" />`;
+        btnRemovePhoto.classList.remove('hidden');
+      } else {
+        avatarPreview.style.backgroundColor = getAvatarColor(p.id);
+        avatarPreview.textContent = getInitials(p.name);
+        btnRemovePhoto.classList.add('hidden');
+      }
+    }
+
+    function updateDrawerWarnings(id) {
+      const box = document.getElementById('drawer-warnings-box');
+      const list = document.getElementById('drawer-warnings-list');
+      const w = warningsByPerson.get(id) || [];
+      if (w.length > 0) {
+        box.classList.remove('hidden');
+        list.innerHTML = w.map(msg => `<li>${escapeHtml(msg)}</li>`).join('');
+      } else {
+        box.classList.add('hidden');
+        list.innerHTML = '';
+      }
+    }
+
+    function openDrawer(id) {
+      const p = getPerson(id);
+      if (!p) return;
+      selectedId = id;
+
+      inputName.value = p.name || '';
+      inputBirth.value = p.birthYear || '';
+      inputDeath.value = p.deathYear || '';
+      inputNotes.value = p.notes || '';
+      updateDrawerAvatar(p);
+      updateDrawerWarnings(id);
+      updateDrawerEditLockState();
+
+      drawer.classList.remove('closed');
+      renderTree();
+    }
+
+    function closeDrawer() {
+      selectedId = null;
+      drawer.classList.add('closed');
+      renderTree();
+    }
+
+    function onPersonFieldInput() {
+      if (FAMILY_EDIT_PIN && !editUnlocked) return;
+      const p = getPerson(selectedId);
+      if (!p) return;
+      p.name = inputName.value;
+      p.birthYear = inputBirth.value.trim();
+      p.deathYear = inputDeath.value.trim();
+      p.notes = inputNotes.value;
+      saveData();
+      updateDrawerAvatar(p);
+      if (familyGroups.some(g => g.id === p.id)) {
+        initBranchColors();
+        renderBranchButtons();
+      }
+      renderTree();
+      updateDrawerWarnings(p.id);
+
+      clearTimeout(editWarningTimer);
+      editWarningTimer = setTimeout(() => {
+        const w = warningsByPerson.get(p.id) || [];
+        if (w.length > 0) {
+          showToast(`⚠️ ${w[0]}`, 'warning');
+        }
+      }, 900);
+    }
+
+    [inputName, inputBirth, inputDeath, inputNotes].forEach(el => {
+      el.addEventListener('focus', () => {
+        if (FAMILY_EDIT_PIN && !editUnlocked) {
+          el.blur();
+          requireEditAccess(() => el.focus());
+        }
+      });
+      el.addEventListener('input', onPersonFieldInput);
+    });
+
+    if (btnUnlockEdit) {
+      btnUnlockEdit.addEventListener('click', () => requireEditAccess());
+    }
+
+    document.getElementById('btn-close-drawer').addEventListener('click', closeDrawer);
+
+    // Subida de foto redimensionada a Base64
+    document.getElementById('btn-trigger-photo').addEventListener('click', () => {
+      requireEditAccess(() => photoUpload.click());
+    });
+
+    photoUpload.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      const p = getPerson(selectedId);
+      if (!file || !p) return;
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.getElementById('photo-resizer');
+          const maxDim = 200;
+          let w = img.width;
+          let h = img.height;
+          if (w > h && w > maxDim) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else if (h >= w && h > maxDim) {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          p.photo = canvas.toDataURL('image/jpeg', 0.82);
+          saveData(true);
+          updateDrawerAvatar(p);
+          renderTree();
+          showToast('Fotografía actualizada');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    });
+
+    btnRemovePhoto.addEventListener('click', () => {
+      requireEditAccess(() => {
+        const p = getPerson(selectedId);
+        if (!p) return;
+        p.photo = '';
+        saveData(true);
+        updateDrawerAvatar(p);
+        renderTree();
+        showToast('Fotografía eliminada');
+      });
+    });
+
+    // Añadir relaciones
+    function createNewPerson(name = 'Nuevo Familiar') {
+      const np = {
+        id: generateId(),
+        name,
+        birthYear: '',
+        deathYear: '',
+        photo: '',
+        notes: '',
+        parents: [],
+        spouses: [],
+        children: []
+      };
+      people.push(np);
+      return np;
+    }
+
+    document.getElementById('btn-add-spouse').addEventListener('click', () => {
+      requireEditAccess(() => {
+        const p = getPerson(selectedId);
+        if (!p) return;
+        const spouse = createNewPerson('Cónyuge de ' + p.name.split(' ')[0]);
+        if (!p.spouses.includes(spouse.id)) p.spouses.push(spouse.id);
+        if (!spouse.spouses.includes(p.id)) spouse.spouses.push(p.id);
+        for (const cId of p.children) {
+          if (!spouse.children.includes(cId)) spouse.children.push(cId);
+          const child = getPerson(cId);
+          if (child && !child.parents.includes(spouse.id)) child.parents.push(spouse.id);
+        }
+        saveData(true);
+        renderTree();
+        openDrawer(spouse.id);
+        showToast('Cónyuge añadido');
+      });
+    });
+
+    document.getElementById('btn-add-child').addEventListener('click', () => {
+      requireEditAccess(() => {
+        const p = getPerson(selectedId);
+        if (!p) return;
+        const child = createNewPerson('Hijo/a de ' + p.name.split(' ')[0]);
+        p.children.push(child.id);
+        child.parents.push(p.id);
+        if (p.spouses.length > 0) {
+          const sp = getPerson(p.spouses[0]);
+          if (sp) {
+            sp.children.push(child.id);
+            child.parents.push(sp.id);
+          }
+        }
+        saveData(true);
+        renderTree();
+        openDrawer(child.id);
+        showToast('Hijo/a añadido/a');
+      });
+    });
+
+    document.getElementById('btn-add-parent').addEventListener('click', () => {
+      requireEditAccess(() => {
+        const p = getPerson(selectedId);
+        if (!p) return;
+        const parent = createNewPerson('Progenitor de ' + p.name.split(' ')[0]);
+        parent.children.push(p.id);
+        p.parents.push(parent.id);
+        saveData(true);
+        initBranchColors();
+        renderBranchButtons();
+        renderTree();
+        openDrawer(parent.id);
+        showToast('Progenitor añadido');
+      });
+    });
+
+    // Eliminar persona
+    document.getElementById('btn-delete-person').addEventListener('click', () => {
+      requireEditAccess(() => {
+        const p = getPerson(selectedId);
+        if (!p) return;
+        showConfirmModal(
+          'Eliminar familiar',
+          `¿Seguro que deseas eliminar a "${p.name}" del árbol genealógico? Se desvinculará de sus familiares.`,
+          () => {
+            const targetId = p.id;
+            for (const other of people) {
+              other.parents = (other.parents || []).filter(id => id !== targetId);
+              other.spouses = (other.spouses || []).filter(id => id !== targetId);
+              other.children = (other.children || []).filter(id => id !== targetId);
+            }
+            people = people.filter(item => item.id !== targetId);
+            closeDrawer();
+            saveData(true);
+            initBranchColors();
+            renderBranchButtons();
+            renderTree();
+            showToast('Familiar eliminado');
+          }
+        );
+      });
+    });
+
+    /**
+     * =========================================================================
+     * 6. MOTOR DE DISEÑO Y RENDERIZADO DEL ÁRBOL GENEALÓGICO
+     * =========================================================================
+     */
+    function getVisibleIds() {
+      if (branchFilter === 'all') {
+        return new Set(people.map(p => p.id));
+      }
+      if (!getPerson(branchFilter)) {
+        branchFilter = 'all';
+        return new Set(people.map(p => p.id));
+      }
+      return getSubtreeIds(branchFilter);
+    }
+
+    function resolveBranchColor(person, memo = new Map()) {
+      if (memo.has(person.id)) return memo.get(person.id);
+      if (BRANCH_COLORS[person.id]) {
+        memo.set(person.id, BRANCH_COLORS[person.id]);
+        return BRANCH_COLORS[person.id];
+      }
+      memo.set(person.id, null);
+      for (const pId of (person.parents || [])) {
+        const parent = getPerson(pId);
+        if (parent) {
+          const c = resolveBranchColor(parent, memo);
+          if (c) {
+            memo.set(person.id, c);
+            return c;
+          }
+        }
+      }
+      for (const spId of (person.spouses || [])) {
+        if (BRANCH_COLORS[spId]) {
+          memo.set(person.id, BRANCH_COLORS[spId]);
+          return BRANCH_COLORS[spId];
+        }
+      }
+      return '#5C8272';
+    }
+
+    function computeTreeLayout(visibleIds) {
+      const isHoriz = layoutMode === 'horizontal';
+      const CARD_W = 216;
+      const CARD_H = 74;
+      const COUPLE_GAP = 14;
+      const FRAME_PAD = 8;
+      const GEN_GAP = isHoriz ? 95 : 85;
+      const SIBLING_GAP = isHoriz ? 22 : 28;
+      const TREE_GAP = 64;
+
+      const personToUnit = new Map();
+      const units = new Map();
+
+      const visiblePeople = people.filter(p => visibleIds.has(p.id));
+
+      for (const p of visiblePeople) {
+        if (personToUnit.has(p.id)) continue;
+        const visibleSpouses = (p.spouses || []).filter(spId => visibleIds.has(spId) && !personToUnit.has(spId));
+        let members = [p.id, ...visibleSpouses];
+        const withParents = members.find(id => (getPerson(id)?.parents || []).some(pid => visibleIds.has(pid)));
+        if (withParents && withParents !== members[0]) {
+          members = [withParents, ...members.filter(id => id !== withParents)];
+        }
+
+        const unitId = 'u_' + members[0];
+        const childrenSet = new Set();
+        for (const mId of members) {
+          personToUnit.set(mId, unitId);
+          const mObj = getPerson(mId);
+          for (const cId of (mObj?.children || [])) {
+            if (visibleIds.has(cId)) childrenSet.add(cId);
+          }
+        }
+
+        units.set(unitId, {
+          id: unitId,
+          members,
+          childIds: Array.from(childrenSet),
+          childUnits: [],
+          hasParentsInTree: false,
+          sizeMain: 0,
+          sizeCross: 0,
+          subtreeCross: 0,
+          x: 0,
+          y: 0
+        });
+      }
+
+      for (const unit of units.values()) {
+        const addedChildUnits = new Set();
+        for (const cId of unit.childIds) {
+          const cuId = personToUnit.get(cId);
+          if (cuId && cuId !== unit.id && !addedChildUnits.has(cuId)) {
+            addedChildUnits.add(cuId);
+            const cu = units.get(cuId);
+            if (cu && !cu.hasParentsInTree) {
+              cu.hasParentsInTree = true;
+              unit.childUnits.push(cu);
+            }
+          }
+        }
+      }
+
+      for (const unit of units.values()) {
+        const count = unit.members.length;
+        const hasFrame = count > 1;
+        const pad = hasFrame ? FRAME_PAD * 2 : 0;
+        if (isHoriz) {
+          unit.sizeMain = CARD_W + pad;
+          unit.sizeCross = count * CARD_H + (count - 1) * COUPLE_GAP + pad;
+        } else {
+          unit.sizeMain = CARD_H + pad;
+          unit.sizeCross = count * CARD_W + (count - 1) * COUPLE_GAP + pad;
+        }
+      }
+
+      let rootUnits = Array.from(units.values()).filter(u => !u.hasParentsInTree);
+      if (rootUnits.length === 0 && units.size > 0) {
+        rootUnits = [units.values().next().value];
+      }
+
+      const measured = new Set();
+      function measure(unit) {
+        if (measured.has(unit.id)) return unit.subtreeCross;
+        measured.add(unit.id);
+
+        const isCollapsed = collapsedUnits.has(unit.id);
+        if (isCollapsed || unit.childUnits.length === 0) {
+          unit.subtreeCross = unit.sizeCross;
+          return unit.subtreeCross;
+        }
+
+        let childrenTotalCross = 0;
+        unit.childUnits.forEach((cu, idx) => {
+          childrenTotalCross += measure(cu);
+          if (idx > 0) childrenTotalCross += SIBLING_GAP;
+        });
+
+        unit.subtreeCross = Math.max(unit.sizeCross, childrenTotalCross);
+        return unit.subtreeCross;
+      }
+
+      for (const ru of rootUnits) {
+        measure(ru);
+      }
+
+      const cards = [];
+      const coupleFrames = [];
+      const edges = [];
+      const collapseToggles = [];
+      const colorMemo = new Map();
+      const placed = new Set();
+
+      let maxX = 400;
+      let maxY = 400;
+
+      function placeUnit(unit, mainStart, crossStart) {
+        if (placed.has(unit.id)) return;
+        placed.add(unit.id);
+
+        const isCollapsed = collapsedUnits.has(unit.id);
+        const visibleChildren = isCollapsed ? [] : unit.childUnits;
+
+        const unitCrossOffset = crossStart + (unit.subtreeCross - unit.sizeCross) / 2;
+        unit.x = isHoriz ? mainStart : unitCrossOffset;
+        unit.y = isHoriz ? unitCrossOffset : mainStart;
+
+        const hasFrame = unit.members.length > 1;
+        const pad = hasFrame ? FRAME_PAD : 0;
+
+        if (hasFrame) {
+          coupleFrames.push({
+            x: unit.x,
+            y: unit.y,
+            width: isHoriz ? unit.sizeMain : unit.sizeCross,
+            height: isHoriz ? unit.sizeCross : unit.sizeMain
+          });
+        }
+
+        unit.members.forEach((mId, idx) => {
+          const person = getPerson(mId);
+          if (!person) return;
+          const cx = isHoriz
+            ? unit.x + pad
+            : unit.x + pad + idx * (CARD_W + COUPLE_GAP);
+          const cy = isHoriz
+            ? unit.y + pad + idx * (CARD_H + COUPLE_GAP)
+            : unit.y + pad;
+
+          cards.push({
+            person,
+            x: cx,
+            y: cy,
+            width: CARD_W,
+            height: CARD_H,
+            branchColor: resolveBranchColor(person, colorMemo)
+          });
+
+          maxX = Math.max(maxX, cx + CARD_W + 120);
+          maxY = Math.max(maxY, cy + CARD_H + 120);
+        });
+
+        if (unit.childUnits.length > 0) {
+          const toggleX = isHoriz
+            ? unit.x + unit.sizeMain - 10
+            : unit.x + unit.sizeCross / 2 - 12;
+          const toggleY = isHoriz
+            ? unit.y + unit.sizeCross / 2 - 12
+            : unit.y + unit.sizeMain - 10;
+
+          collapseToggles.push({
+            unitId: unit.id,
+            x: toggleX,
+            y: toggleY,
+            collapsed: isCollapsed,
+            count: unit.childUnits.length
+          });
+        }
+
+        if (visibleChildren.length > 0) {
+          let totalChildrenCross = 0;
+          visibleChildren.forEach((cu, idx) => {
+            totalChildrenCross += cu.subtreeCross + (idx > 0 ? SIBLING_GAP : 0);
+          });
+
+          let childCrossCursor = crossStart + (unit.subtreeCross - totalChildrenCross) / 2;
+          const childMainStart = mainStart + unit.sizeMain + GEN_GAP;
+
+          const parentAnchorX = isHoriz
+            ? unit.x + unit.sizeMain
+            : unit.x + unit.sizeCross / 2;
+          const parentAnchorY = isHoriz
+            ? unit.y + unit.sizeCross / 2
+            : unit.y + unit.sizeMain;
+
+          const midMain = mainStart + unit.sizeMain + GEN_GAP * 0.5;
+
+          for (const cu of visibleChildren) {
+            placeUnit(cu, childMainStart, childCrossCursor);
+
+            const childAnchorX = isHoriz
+              ? cu.x
+              : cu.x + cu.sizeCross / 2;
+            const childAnchorY = isHoriz
+              ? cu.y + cu.sizeCross / 2
+              : cu.y;
+
+            const d = isHoriz
+              ? `M ${parentAnchorX} ${parentAnchorY} C ${midMain} ${parentAnchorY}, ${midMain} ${childAnchorY}, ${childAnchorX} ${childAnchorY}`
+              : `M ${parentAnchorX} ${parentAnchorY} C ${parentAnchorX} ${midMain}, ${childAnchorX} ${midMain}, ${childAnchorX} ${childAnchorY}`;
+
+            edges.push(d);
+            childCrossCursor += cu.subtreeCross + SIBLING_GAP;
+          }
+        }
+      }
+
+      let rootCrossCursor = 40;
+      for (const ru of rootUnits) {
+        placeUnit(ru, 40, rootCrossCursor);
+        rootCrossCursor += ru.subtreeCross + TREE_GAP;
+      }
+
+      return { cards, coupleFrames, edges, collapseToggles, width: maxX, height: maxY };
+    }
+
+    function renderTree() {
+      validateTree();
+
+      const visibleIds = getVisibleIds();
+      const countLabel = document.getElementById('member-count-label');
+      if (countLabel) {
+        countLabel.textContent = branchFilter === 'all'
+          ? `${people.length} familiares`
+          : `${visibleIds.size} de ${people.length} familiares`;
+      }
+
+      const layout = computeTreeLayout(visibleIds);
+      lastLayoutBounds = { width: layout.width, height: layout.height };
+
+      treeSvg.setAttribute('width', layout.width);
+      treeSvg.setAttribute('height', layout.height);
+      treeSvg.innerHTML = layout.edges.map(d =>
+        `<path d="${d}" fill="none" stroke="#C8BEB0" stroke-width="1.8" stroke-linecap="round" />`
+      ).join('');
+
+      let html = '';
+
+      for (const f of layout.coupleFrames) {
+        html += `<div class="couple-frame" style="left:${f.x}px;top:${f.y}px;width:${f.width}px;height:${f.height}px;"></div>`;
+      }
+
+      for (const item of layout.cards) {
+        const p = item.person;
+        const isSelected = p.id === selectedId;
+        const warnings = warningsByPerson.get(p.id) || [];
+        const hasWarning = warnings.length > 0;
+
+        const years = [p.birthYear, p.deathYear].filter(Boolean).join(' – ');
+        const avatarHtml = p.photo
+          ? `<img src="${escapeHtml(p.photo)}" alt="${escapeHtml(p.name)}" class="w-11 h-11 rounded-full object-cover shrink-0 border border-cream-200" />`
+          : `<div class="w-11 h-11 rounded-full shrink-0 flex items-center justify-center text-xs font-bold text-white shadow-xs" style="background-color:${item.branchColor}">${escapeHtml(getInitials(p.name))}</div>`;
+
+        html += `
+          <div
+            data-person-id="${escapeHtml(p.id)}"
+            style="left:${item.x}px;top:${item.y}px;width:${item.width}px;height:${item.height}px;border-left:4px solid ${item.branchColor};"
+            class="person-card bg-white rounded-2xl border border-cream-200 shadow-xs px-3 py-2 flex items-center gap-2.5 cursor-pointer ${isSelected ? 'selected' : ''} ${hasWarning ? 'has-warning' : ''}"
+          >
+            ${avatarHtml}
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-gray-800 leading-snug line-clamp-2" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
+              <div class="flex items-center gap-1.5 mt-0.5">
+                ${years ? `<span class="text-[11px] text-gray-500 font-medium">${escapeHtml(years)}</span>` : '<span class="text-[10px] text-gray-400">Sin fechas</span>'}
+                ${hasWarning ? `<span title="${escapeHtml(warnings[0])}" class="text-[11px]">⚠️</span>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      for (const t of layout.collapseToggles) {
+        html += `
+          <button
+            type="button"
+            data-toggle-unit="${escapeHtml(t.unitId)}"
+            title="${t.collapsed ? 'Desplegar descendencia' : 'Plegar descendencia'}"
+            style="left:${t.x}px;top:${t.y}px;"
+            class="collapse-btn h-6 min-w-[24px] px-1.5 rounded-full bg-white border border-sage-300 text-sage-700 hover:bg-sage-600 hover:text-white shadow-sm text-[11px] font-bold flex items-center justify-center"
+          >
+            ${t.collapsed ? `+${t.count}` : '−'}
+          </button>
+        `;
+      }
+
+      treeNodes.innerHTML = html;
+
+      treeNodes.querySelectorAll('.person-card').forEach(card => {
+        card.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (panMoved) return;
+          openDrawer(card.dataset.personId);
+        });
+      });
+
+      treeNodes.querySelectorAll('.collapse-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const uId = btn.dataset.toggleUnit;
+          if (collapsedUnits.has(uId)) {
+            collapsedUnits.delete(uId);
+          } else {
+            collapsedUnits.add(uId);
+          }
+          renderTree();
+        });
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 7. PAN, ZOOM, CENTRADO Y ENFOQUE DE FAMILIARES
+     * =========================================================================
+     */
+    function applyStageTransform() {
+      stage.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+    }
+
+    function centerTree() {
+      const vw = viewport.clientWidth || window.innerWidth;
+      const vh = viewport.clientHeight || (window.innerHeight - 64);
+      const fitScaleX = (vw - 80) / Math.max(lastLayoutBounds.width, 400);
+      const fitScaleY = (vh - 100) / Math.max(lastLayoutBounds.height, 300);
+      scale = Math.max(0.35, Math.min(0.95, Math.min(fitScaleX, fitScaleY)));
+      translateX = Math.max(30, (vw - lastLayoutBounds.width * scale) / 2);
+      translateY = Math.max(30, (vh - lastLayoutBounds.height * scale) / 2);
+      applyStageTransform();
+    }
+
+    function focusPerson(id) {
+      let cardEl = treeNodes.querySelector(`.person-card[data-person-id="${CSS.escape(id)}"]`);
+      if (!cardEl && branchFilter !== 'all') {
+        setBranchFilter('all', false);
+        cardEl = treeNodes.querySelector(`.person-card[data-person-id="${CSS.escape(id)}"]`);
+      }
+      if (!cardEl && collapsedUnits.size > 0) {
+        collapsedUnits.clear();
+        renderTree();
+        cardEl = treeNodes.querySelector(`.person-card[data-person-id="${CSS.escape(id)}"]`);
+      }
+      if (!cardEl) return;
+
+      const x = parseFloat(cardEl.style.left) || 0;
+      const y = parseFloat(cardEl.style.top) || 0;
+      const vw = viewport.clientWidth || window.innerWidth;
+      const vh = viewport.clientHeight || (window.innerHeight - 64);
+
+      scale = Math.max(scale, 0.9);
+      translateX = vw / 2 - (x + 108) * scale;
+      translateY = vh / 2 - (y + 37) * scale;
+      applyStageTransform();
+
+      cardEl.classList.remove('highlighted');
+      void cardEl.offsetWidth;
+      cardEl.classList.add('highlighted');
+    }
+
+    viewport.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      isPanning = true;
+      panMoved = false;
+      panStartX = e.clientX - translateX;
+      panStartY = e.clientY - translateY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isPanning) return;
+      const nextX = e.clientX - panStartX;
+      const nextY = e.clientY - panStartY;
+      if (Math.abs(nextX - translateX) > 4 || Math.abs(nextY - translateY) > 4) {
+        panMoved = true;
+      }
+      translateX = nextX;
+      translateY = nextY;
+      applyStageTransform();
+    });
+
+    window.addEventListener('mouseup', () => {
+      isPanning = false;
+      setTimeout(() => { panMoved = false; }, 30);
+    });
+
+    viewport.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const pointerX = e.clientX - rect.left;
+      const pointerY = e.clientY - rect.top;
+
+      const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+      const nextScale = Math.max(0.18, Math.min(2.2, scale * zoomFactor));
+
+      translateX = pointerX - ((pointerX - translateX) / scale) * nextScale;
+      translateY = pointerY - ((pointerY - translateY) / scale) * nextScale;
+      scale = nextScale;
+      applyStageTransform();
+    }, { passive: false });
+
+    viewport.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        isPanning = true;
+        panMoved = false;
+        panStartX = e.touches[0].clientX - translateX;
+        panStartY = e.touches[0].clientY - translateY;
+      } else if (e.touches.length === 2) {
+        isPanning = false;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        lastTouchDist = Math.hypot(dx, dy);
+      }
+    }, { passive: true });
+
+    viewport.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1 && isPanning) {
+        const nextX = e.touches[0].clientX - panStartX;
+        const nextY = e.touches[0].clientY - panStartY;
+        if (Math.abs(nextX - translateX) > 5 || Math.abs(nextY - translateY) > 5) {
+          panMoved = true;
+        }
+        translateX = nextX;
+        translateY = nextY;
+        applyStageTransform();
+      } else if (e.touches.length === 2 && lastTouchDist) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const factor = dist / lastTouchDist;
+        scale = Math.max(0.18, Math.min(2.2, scale * factor));
+        lastTouchDist = dist;
+        applyStageTransform();
+      }
+    }, { passive: true });
+
+    viewport.addEventListener('touchend', () => {
+      isPanning = false;
+      lastTouchDist = null;
+      setTimeout(() => { panMoved = false; }, 30);
+    });
+
+    document.getElementById('btn-zoom-in').addEventListener('click', () => {
+      scale = Math.min(2.2, scale * 1.2);
+      applyStageTransform();
+    });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => {
+      scale = Math.max(0.18, scale / 1.2);
+      applyStageTransform();
+    });
+    document.getElementById('btn-center').addEventListener('click', centerTree);
+
+    /**
+     * =========================================================================
+     * 8. BUSCADOR EN TIEMPO REAL Y AVISOS DE CONGRUENCIA
+     * =========================================================================
+     */
+    searchInput.addEventListener('input', () => {
+      const q = normalizeSearch(searchInput.value.trim());
+      if (!q) {
+        searchResults.classList.add('hidden');
+        searchResults.innerHTML = '';
+        return;
+      }
+
+      const matches = people
+        .filter(p => normalizeSearch(`${p.name} ${p.birthYear} ${p.deathYear} ${p.notes}`).includes(q))
+        .slice(0, 15);
+
+      if (matches.length === 0) {
+        searchResults.innerHTML = `<div class="px-4 py-3 text-xs text-gray-500">No se encontraron familiares</div>`;
+      } else {
+        searchResults.innerHTML = matches.map(m => {
+          const years = [m.birthYear, m.deathYear].filter(Boolean).join(' – ');
+          return `
+            <button type="button" data-person-id="${escapeHtml(m.id)}" class="w-full text-left px-4 py-2.5 hover:bg-sage-50 transition flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-gray-800 truncate">${escapeHtml(m.name)}</span>
+              ${years ? `<span class="text-[11px] text-gray-400 shrink-0">${escapeHtml(years)}</span>` : ''}
+            </button>
+          `;
+        }).join('');
+
+        searchResults.querySelectorAll('button[data-person-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.personId;
+            searchResults.classList.add('hidden');
+            searchInput.value = '';
+            focusPerson(id);
+            openDrawer(id);
+          });
+        });
+      }
+      searchResults.classList.remove('hidden');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
+        searchResults.classList.add('hidden');
+      }
+      const btnW = document.getElementById('btn-warnings');
+      const popW = document.getElementById('warnings-popover');
+      if (!btnW.contains(e.target) && !popW.contains(e.target)) {
+        popW.classList.add('hidden');
+      }
+      const btnG = document.getElementById('btn-groups-menu');
+      const popG = document.getElementById('groups-popover');
+      if (btnG && popG && !btnG.contains(e.target) && !popG.contains(e.target)) {
+        popG.classList.add('hidden');
+      }
+    });
+
+    document.getElementById('btn-warnings').addEventListener('click', () => {
+      document.getElementById('warnings-popover').classList.toggle('hidden');
+    });
+    document.getElementById('btn-close-warnings').addEventListener('click', () => {
+      document.getElementById('warnings-popover').classList.add('hidden');
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeDrawer();
+        searchResults.classList.add('hidden');
+        document.getElementById('warnings-popover').classList.add('hidden');
+        document.getElementById('groups-popover')?.classList.add('hidden');
+      }
+    });
+
+    /**
+     * =========================================================================
+     * 9. EXPORTACIÓN JSON E IMPORTACIÓN GEDCOM (.ged) / JSON
+     * =========================================================================
+     */
+    document.getElementById('btn-export').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(people, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'familia-cereceda-arbol.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Copia de seguridad descargada');
+    });
+
+    function decodeHtmlEntities(str) {
+      const txt = document.createElement('textarea');
+      txt.innerHTML = str;
+      return txt.value;
+    }
+
+    function cleanGedcomNote(raw) {
+      if (!raw) return '';
+      const withBreaks = raw
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/p>/gi, '\n')
+        .replace(/<[^>]+>/g, '');
+      return decodeHtmlEntities(withBreaks)
+        .replace(/\u00a0/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    function formatGedcomName(rawName, given, surn) {
+      let g = (given || '').trim();
+      let s = (surn || '').trim();
+      if (!g && !s && rawName) {
+        const m = rawName.match(/^([^/]*)\/([^/]*)\//);
+        if (m) {
+          g = m[1].trim();
+          s = m[2].trim();
+        } else {
+          return { display: rawName.replace(/\//g, ' ').replace(/\s+/g, ' ').trim(), full: '' };
+        }
+      }
+      s = s.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+      if (!s) return { display: g || 'Sin nombre', full: '' };
+
+      const particles = new Set(['de', 'del', 'la', 'las', 'los', 'y']);
+      const words = s.split(' ');
+      const chunks = [];
+      let buf = [];
+      for (const w of words) {
+        buf.push(w);
+        if (!particles.has(w.toLowerCase())) {
+          chunks.push(buf.join(' '));
+          buf = [];
+        }
+      }
+      if (buf.length > 0) chunks.push(buf.join(' '));
+
+      const shortSurn = chunks.slice(0, 2).join(' ');
+      const fullFullName = `${g} ${s}`.trim();
+      const display = `${g} ${shortSurn}`.trim();
+      return {
+        display: display || 'Sin nombre',
+        full: chunks.length > 2 ? fullFullName : ''
+      };
+    }
+
+    function parseGedcom(text) {
+      const cleanText = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const lines = cleanText.split('\n');
+
+      const indis = new Map();
+      const fams = new Map();
+      let currType = null;
+      let currObj = null;
+      let currSub = null;
+      let lastNoteTarget = null;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const match = line.match(/^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Za-z0-9_]+)(?:\s+(.*))?$/);
+        if (!match) continue;
+
+        const level = parseInt(match[1], 10);
+        const xref = match[2] || null;
+        const tag = match[3];
+        const val = (match[4] || '').trim();
+
+        if (level === 0) {
+          currSub = null;
+          lastNoteTarget = null;
+          if (tag === 'INDI' && xref) {
+            currType = 'INDI';
+            currObj = {
+              id: xref.replace(/@/g, ''),
+              rawName: '',
+              givn: '',
+              surn: '',
+              birthDate: '',
+              birthPlace: '',
+              deathDate: '',
+              deathPlace: '',
+              deathCaus: '',
+              buryPlace: '',
+              occus: [],
+              notes: [],
+              fams: [],
+              famc: []
+            };
+            indis.set(currObj.id, currObj);
+          } else if (tag === 'FAM' && xref) {
+            currType = 'FAM';
+            currObj = {
+              id: xref.replace(/@/g, ''),
+              husb: null,
+              wife: null,
+              chil: [],
+              marrDate: '',
+              marrPlace: ''
+            };
+            fams.set(currObj.id, currObj);
+          } else {
+            currType = null;
+            currObj = null;
+          }
+          continue;
+        }
+
+        if (!currObj) continue;
+
+        if (currType === 'INDI') {
+          if (level === 1) {
+            currSub = tag;
+            lastNoteTarget = null;
+            if (tag === 'NAME') currObj.rawName = val;
+            else if (tag === 'OCCU' && val) currObj.occus.push(val);
+            else if (tag === 'NOTE') {
+              currObj.notes.push(val);
+              lastNoteTarget = currObj.notes;
+            } else if (tag === 'FAMS' && val) currObj.fams.push(val.replace(/@/g, ''));
+            else if (tag === 'FAMC' && val) currObj.famc.push(val.replace(/@/g, ''));
+          } else if (level === 2) {
+            if (currSub === 'NAME') {
+              if (tag === 'GIVN') currObj.givn = val;
+              else if (tag === 'SURN') currObj.surn = val;
+            } else if (currSub === 'BIRT') {
+              if (tag === 'DATE') currObj.birthDate = val;
+              else if (tag === 'PLAC') currObj.birthPlace = val;
+            } else if (currSub === 'DEAT') {
+              if (tag === 'DATE') currObj.deathDate = val;
+              else if (tag === 'PLAC') currObj.deathPlace = val;
+              else if (tag === 'CAUS') currObj.deathCaus = val;
+            } else if (currSub === 'BURI') {
+              if (tag === 'PLAC') currObj.buryPlace = val;
+            } else if ((tag === 'CONT' || tag === 'CONC') && lastNoteTarget && lastNoteTarget.length > 0) {
+              const idx = lastNoteTarget.length - 1;
+              lastNoteTarget[idx] += (tag === 'CONT' ? '\n' : '') + val;
+            }
+          }
+        } else if (currType === 'FAM') {
+          if (level === 1) {
+            currSub = tag;
+            if (tag === 'HUSB' && val) currObj.husb = val.replace(/@/g, '');
+            else if (tag === 'WIFE' && val) currObj.wife = val.replace(/@/g, '');
+            else if (tag === 'CHIL' && val) currObj.chil.push(val.replace(/@/g, ''));
+          } else if (level === 2 && currSub === 'MARR') {
+            if (tag === 'DATE') currObj.marrDate = val;
+            else if (tag === 'PLAC') currObj.marrPlace = val;
+          }
+        }
+      }
+
+      const resultMap = new Map();
+      for (const [id, ind] of indis.entries()) {
+        const { display, full } = formatGedcomName(ind.rawName, ind.givn, ind.surn);
+        const birthYear = (ind.birthDate.match(/\d{4}/) || [''])[0];
+        const deathYear = (ind.deathDate.match(/\d{4}/) || [''])[0];
+
+        const noteParts = [];
+        if (full) noteParts.push(`Nombre completo: ${full}`);
+        if (ind.birthDate || ind.birthPlace) {
+          noteParts.push(`Nacimiento: ${[ind.birthDate, ind.birthPlace].filter(Boolean).join(' en ')}`);
+        }
+        if (ind.deathDate || ind.deathPlace) {
+          noteParts.push(`Fallecimiento: ${[ind.deathDate, ind.deathPlace].filter(Boolean).join(' en ')}`);
+        }
+        if (ind.occus.length > 0) noteParts.push(`Profesión: ${ind.occus.join(', ')}`);
+        if (ind.buryPlace) noteParts.push(`Sepultura: ${ind.buryPlace}`);
+        for (const n of ind.notes) {
+          const cleaned = cleanGedcomNote(n);
+          if (cleaned) noteParts.push(cleaned);
+        }
+
+        resultMap.set(id, {
+          id,
+          name: display,
+          birthYear,
+          deathYear,
+          photo: '',
+          notes: noteParts.join('\n'),
+          parents: [],
+          spouses: [],
+          children: []
+        });
+      }
+
+      const linkUnique = (arr, id) => {
+        if (id && !arr.includes(id)) arr.push(id);
+      };
+
+      for (const fam of fams.values()) {
+        const partners = [fam.husb, fam.wife].filter(id => id && resultMap.has(id));
+        if (partners.length === 2) {
+          linkUnique(resultMap.get(partners[0]).spouses, partners[1]);
+          linkUnique(resultMap.get(partners[1]).spouses, partners[0]);
+        }
+        for (const cId of fam.chil) {
+          const child = resultMap.get(cId);
+          if (!child) continue;
+          for (const pId of partners) {
+            const parent = resultMap.get(pId);
+            linkUnique(parent.children, cId);
+            linkUnique(child.parents, pId);
+          }
+        }
+      }
+
+      return Array.from(resultMap.values());
+    }
+
+    function applyImportedData(newPeople, sourceLabel) {
+      const commitImport = () => {
+        people = newPeople;
+        collapsedUnits.clear();
+        branchFilter = 'all';
+
+        initBranchColors();
+        closeDrawer();
+        saveData(true);
+        renderBranchButtons();
+        renderTree();
+        centerTree();
+        showToast(`Importados ${people.length} familiares (${sourceLabel})`);
+      };
+
+      if (storageMode === 'shared-firebase') {
+        showConfirmModal(
+          'Reemplazar árbol compartido',
+          `Vas a cargar ${newPeople.length} familiares (${sourceLabel}). Esto reemplazará el árbol actual para toda la familia. ¿Deseas continuar?`,
+          commitImport
+        );
+      } else {
+        commitImport();
+      }
+    }
+
+    function handleImportedFile(file) {
+      if (!file) return;
+      requireEditAccess(() => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const content = String(ev.target.result || '');
+          const isGedcom = /\.(ged|gedcom)$/i.test(file.name) || /^0\s+HEAD/m.test(content.trimStart());
+          try {
+            if (isGedcom) {
+              const parsedPeople = parseGedcom(content);
+              if (parsedPeople.length === 0) {
+                throw new Error('No se encontraron registros INDI en el archivo GEDCOM.');
+              }
+              applyImportedData(parsedPeople, 'GEDCOM');
+            } else {
+              const data = JSON.parse(content);
+              if (!Array.isArray(data) || data.length === 0 || !data[0].id) {
+                throw new Error('Formato JSON inválido');
+              }
+              applyImportedData(data, 'JSON');
+            }
+          } catch (err) {
+            showToast('No se pudo leer el archivo. Asegúrate de que sea un .ged o .json válido.', 'error');
+          }
+        };
+        reader.readAsText(file, 'UTF-8');
+      });
+    }
+
+    const importInput = document.getElementById('import-file-input');
+    document.getElementById('btn-import').addEventListener('click', () => {
+      requireEditAccess(() => importInput.click());
+    });
+    importInput.addEventListener('change', (e) => {
+      handleImportedFile(e.target.files?.[0]);
+      e.target.value = '';
+    });
+
+    viewport.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+    viewport.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleImportedFile(file);
+    });
+
+    document.getElementById('btn-print').addEventListener('click', () => {
+      window.print();
+    });
+
+    /**
+     * =========================================================================
+     * 10. BARRA INFERIOR: FILTROS DE RAMA, ORIENTACIÓN Y PLEGADO
+     * =========================================================================
+     */
+    function renderGroupsPopoverList(filterText = '') {
+      const listEl = document.getElementById('groups-popover-list');
+      if (!listEl) return;
+
+      const q = normalizeSearch(filterText.trim());
+      const filtered = q
+        ? familyGroups.filter(g => normalizeSearch(`${g.label} ${g.fullLabel}`).includes(q))
+        : familyGroups;
+
+      const allActive = branchFilter === 'all';
+      let html = '';
+
+      if (!q) {
+        html += `
+          <button type="button" data-branch="all" class="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition ${allActive ? 'bg-sage-50 text-sage-800 font-semibold' : 'hover:bg-cream-50 text-gray-800'}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0 bg-sage-600"></span>
+              <span class="text-xs truncate">Todas las ramas</span>
+            </div>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cream-100 text-gray-600 shrink-0">${people.length}</span>
+          </button>
+        `;
+      }
+
+      if (filtered.length === 0) {
+        html += `<div class="px-4 py-4 text-xs text-gray-500 text-center">No hay grupos que coincidan con "${escapeHtml(filterText)}"</div>`;
+      } else {
+        for (const g of filtered) {
+          const active = branchFilter === g.id;
+          const showSubtitle = g.fullLabel && g.fullLabel !== g.label;
+          html += `
+            <button type="button" data-branch="${escapeHtml(g.id)}" class="w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 transition ${active ? 'bg-sage-50 text-sage-800' : 'hover:bg-cream-50 text-gray-800'}">
+              <div class="flex items-start gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style="background-color: ${g.color}"></span>
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold truncate">${escapeHtml(g.label)}</div>
+                  ${showSubtitle ? `<div class="text-[11px] text-gray-500 truncate">${escapeHtml(g.fullLabel)}</div>` : ''}
+                </div>
+              </div>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${active ? 'bg-sage-600 text-white' : 'bg-cream-100 text-gray-600'} shrink-0">${g.count}</span>
+            </button>
+          `;
+        }
+      }
+
+      listEl.innerHTML = html;
+      listEl.querySelectorAll('button[data-branch]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('groups-popover').classList.add('hidden');
+          setBranchFilter(btn.dataset.branch);
+        });
+      });
+    }
+
+    function renderBranchButtons() {
+      const container = document.getElementById('branch-buttons-container');
+      if (!container) return;
+
+      const menuLabel = document.getElementById('groups-menu-label');
+      const popoverTitle = document.getElementById('groups-popover-title');
+      if (menuLabel) {
+        menuLabel.textContent = `Grupos (${familyGroups.length})`;
+      }
+      if (popoverTitle) {
+        popoverTitle.textContent = `Grupos familiares (${familyGroups.length})`;
+      }
+
+      const allActive = branchFilter === 'all';
+      let html = `
+        <button data-branch="all" title="Mostrar todo el árbol (${people.length} familiares)" class="branch-btn shrink-0 px-2.5 py-1.5 rounded-xl ${allActive ? 'bg-sage-600 text-white' : 'text-sage-700 hover:bg-sage-50'} transition whitespace-nowrap flex items-center gap-1.5">
+          <span>Todas</span>
+          <span class="text-[10px] px-1.5 py-0.2 rounded-full ${allActive ? 'bg-white/20 text-white' : 'bg-cream-100 text-gray-500'}">${people.length}</span>
+        </button>
+      `;
+
+      for (const b of familyGroups) {
+        const active = branchFilter === b.id;
+        html += `
+          <button data-branch="${escapeHtml(b.id)}" title="${escapeHtml(b.fullLabel || b.label)} (${b.count} familiares)" class="branch-btn shrink-0 px-2.5 py-1.5 rounded-xl ${active ? 'bg-sage-600 text-white' : 'text-sage-700 hover:bg-sage-50'} transition whitespace-nowrap flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${b.color}"></span>
+            <span>${escapeHtml(b.label)}</span>
+            <span class="text-[10px] px-1.5 py-0.2 rounded-full ${active ? 'bg-white/20 text-white' : 'bg-cream-100 text-gray-500'}">${b.count}</span>
+          </button>
+        `;
+      }
+
+      container.innerHTML = html;
+      container.querySelectorAll('.branch-btn').forEach(btn => {
+        btn.addEventListener('click', () => setBranchFilter(btn.dataset.branch));
+      });
+
+      const activeBtn = container.querySelector(`.branch-btn[data-branch="${CSS.escape(branchFilter)}"]`);
+      if (activeBtn) {
+        activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      }
+
+      const groupsSearchInput = document.getElementById('groups-search-input');
+      renderGroupsPopoverList(groupsSearchInput ? groupsSearchInput.value : '');
+    }
+
+    function setBranchFilter(branchId, shouldCenter = true) {
+      branchFilter = branchId;
+      renderBranchButtons();
+      renderTree();
+      if (shouldCenter) centerTree();
+    }
+
+    const branchButtonsContainer = document.getElementById('branch-buttons-container');
+    branchButtonsContainer.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        branchButtonsContainer.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+
+    document.getElementById('btn-scroll-branches-left').addEventListener('click', () => {
+      branchButtonsContainer.scrollBy({ left: -240, behavior: 'smooth' });
+    });
+    document.getElementById('btn-scroll-branches-right').addEventListener('click', () => {
+      branchButtonsContainer.scrollBy({ left: 240, behavior: 'smooth' });
+    });
+
+    document.getElementById('btn-groups-menu').addEventListener('click', () => {
+      const popover = document.getElementById('groups-popover');
+      const isHidden = popover.classList.contains('hidden');
+      popover.classList.toggle('hidden');
+      if (isHidden) {
+        const searchEl = document.getElementById('groups-search-input');
+        if (searchEl) {
+          searchEl.value = '';
+          renderGroupsPopoverList('');
+          setTimeout(() => searchEl.focus(), 50);
+        }
+      }
+    });
+
+    document.getElementById('btn-close-groups').addEventListener('click', () => {
+      document.getElementById('groups-popover').classList.add('hidden');
+    });
+
+    document.getElementById('groups-search-input').addEventListener('input', (e) => {
+      renderGroupsPopoverList(e.target.value);
+    });
+
+    document.getElementById('btn-toggle-layout').addEventListener('click', () => {
+      layoutMode = layoutMode === 'horizontal' ? 'vertical' : 'horizontal';
+      document.getElementById('layout-mode-label').textContent =
+        layoutMode === 'horizontal' ? 'Vista: Horizontal' : 'Vista: Vertical';
+      renderTree();
+      centerTree();
+    });
+
+    document.getElementById('btn-toggle-collapse-all').addEventListener('click', (e) => {
+      if (collapsedUnits.size === 0) {
+        for (const p of people) {
+          const isTopRoot = (p.parents || []).length === 0 || p.id === 'r1_1' || p.id === 'r2_1' || p.id === 'r3_1';
+          if (!isTopRoot && (p.children || []).length > 0) {
+            collapsedUnits.add('u_' + p.id);
+          }
+        }
+        e.target.textContent = 'Desplegar todo';
+      } else {
+        collapsedUnits.clear();
+        e.target.textContent = 'Plegar ramas';
+      }
+      renderTree();
+      centerTree();
+    });
+
+    // Inicialización al cargar la página
+    function initApp() {
+      loadInitialData();
+      renderBranchButtons();
+      renderTree();
+      centerTree();
+      initCloudStorage();
+    }
+
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
